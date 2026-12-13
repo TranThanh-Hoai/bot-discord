@@ -30,7 +30,7 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("load .env file: %w", err)
 	}
 
-	timeoutSec := 120
+	timeoutSec := 180
 	if raw := strings.TrimSpace(os.Getenv("JOB_TIMEOUT_SECONDS")); raw != "" {
 		parsed, err := strconv.Atoi(raw)
 		if err != nil || parsed <= 0 {

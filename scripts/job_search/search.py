@@ -15,7 +15,7 @@ from models import JobPost, JobSummary
 from sources.rss_alerts import collect_rss_jobs
 from sources.search_api import collect_search_api_jobs, resolve_search_provider
 from storage import JobStorage
-from summarizer import resolve_ai_provider, summarize_job
+from summarizer import resolve_ai_provider, summarize_jobs_batch
 
 logger = logging.getLogger("job_worker")
 
@@ -104,6 +104,7 @@ def run_scan(
     stats.collected = len(all_jobs)
 
     matched_jobs: list[dict] = []
+    candidates: list[JobPost] = []
     for job in all_jobs:
         if storage.is_seen(job.url_hash):
             stats.already_seen += 1
@@ -121,7 +122,10 @@ def run_scan(
                 storage.save_job(job, status="filtered_out")
             continue
 
-        summary = summarize_job(job, effective_config)
+        candidates.append(job)
+
+    summaries = summarize_jobs_batch(candidates, effective_config, batch_size=10)
+    for job, summary in zip(candidates, summaries):
         if not summary.is_relevant or summary.score < effective_config.min_ai_score:
             stats.rejected_ai += 1
             logger.info(

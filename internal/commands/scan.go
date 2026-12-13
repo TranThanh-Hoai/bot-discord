@@ -2,6 +2,7 @@ package commands
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -57,6 +58,9 @@ func Scan(jobSvc *services.JobSearchService, log *slog.Logger) Command {
 				res, err := jobSvc.Scan(ctx, query, dryRun)
 				if err != nil {
 					msg := fmt.Sprintf("❌ Quét tin thất bại: `%v`", err)
+					if errors.Is(err, services.ErrScanInProgress) {
+						msg = "⏳ Bot đang chạy một lượt quét khác, vui lòng đợi lượt đó xong nhé!"
+					}
 					_, _ = s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{
 						Content: &msg,
 					})

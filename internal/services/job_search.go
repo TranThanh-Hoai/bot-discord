@@ -79,9 +79,14 @@ func NewJobSearchService(pythonBin, scriptPath string, timeoutSeconds int, log *
 	}
 }
 
+// ErrScanInProgress is returned when /scan is triggered while another scan is already running.
+var ErrScanInProgress = errors.New("another scan is already in progress")
+
 // Scan executes the Python job worker and returns new matched jobs plus statistics.
 func (s *JobSearchService) Scan(ctx context.Context, query string, dryRun bool) (*ScanResponse, error) {
-	s.mu.Lock()
+	if !s.mu.TryLock() {
+		return nil, ErrScanInProgress
+	}
 	defer s.mu.Unlock()
 
 	args := []string{"--emit-json"}

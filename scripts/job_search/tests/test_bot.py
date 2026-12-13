@@ -169,6 +169,44 @@ def test_summarizer_gemini_404_auto_discovers_model() -> None:
     assert "gemini-3.8-flash" in mock_post.call_args_list[1].args[0]
 
 
+def test_summarizer_batch_filters_irrelevant() -> None:
+    from summarizer import summarize_jobs_batch
+
+    jobs = [
+        JobPost(title="Backend Intern", url="https://topdev.vn/jobs/1", snippet="Python", source="serper"),
+        JobPost(title="Chia sẻ lộ trình IT", url="https://blog.vn/1", snippet="Kinh nghiệm", source="serper"),
+    ]
+    batch_resp = MagicMock(status_code=200)
+    batch_resp.raise_for_status.return_value = None
+    batch_resp.json.return_value = {
+        "candidates": [
+            {
+                "content": {
+                    "parts": [
+                        {
+                            "text": json.dumps(
+                                {
+                                    "items": [
+                                        {"index": 0, "is_relevant": True, "role": "Backend Intern", "score": 9},
+                                        {"index": 1, "is_relevant": False, "reason": "Blog chia sẻ", "score": 2},
+                                    ]
+                                }
+                            )
+                        }
+                    ]
+                }
+            }
+        ]
+    }
+    cfg = AppConfig(ai_provider="gemini", gemini_api_key="fake-key", gemini_model="gemini-flash-latest")
+    with patch("summarizer.requests.post", return_value=batch_resp) as mock_post:
+        results = summarize_jobs_batch(jobs, cfg, batch_size=10)
+
+    assert mock_post.call_count == 1
+    assert results[0].is_relevant and results[0].score == 9
+    assert not results[1].is_relevant
+
+
 def test_run_scan_and_cli_emit_json(tmp_path: Path, capsys, monkeypatch) -> None:
     db_path = tmp_path / "cli.db"
     monkeypatch.setenv("BOT_DB_PATH", str(db_path))
