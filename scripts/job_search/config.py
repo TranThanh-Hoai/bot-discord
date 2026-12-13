@@ -138,7 +138,7 @@ class AppConfig:
 
     ai_provider: str = "auto"  # auto | gemini | openai | none
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-flash-latest"
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
 
@@ -181,7 +181,7 @@ class AppConfig:
             google_cse_cx=os.getenv("GOOGLE_CSE_CX", "").strip(),
             ai_provider=os.getenv("AI_PROVIDER", "auto").strip().lower(),
             gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
-            gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip(),
+            gemini_model=os.getenv("GEMINI_MODEL", "gemini-flash-latest").strip(),
             openai_api_key=os.getenv("OPENAI_API_KEY", "").strip(),
             openai_model=os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip(),
             candidate_profile=os.getenv(
