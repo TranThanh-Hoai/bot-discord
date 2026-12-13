@@ -1,0 +1,32 @@
+# Binaries and build artifacts
+/bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+*.log
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Python, virtualenvs & SQLite artifacts
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# IDE / OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
