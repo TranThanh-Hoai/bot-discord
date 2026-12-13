@@ -124,7 +124,7 @@ def run_scan(
 
         candidates.append(job)
 
-    summaries = summarize_jobs_batch(candidates, effective_config, batch_size=10)
+    summaries = summarize_jobs_batch(candidates, effective_config, batch_size=20)
     for job, summary in zip(candidates, summaries):
         if not summary.is_relevant or summary.score < effective_config.min_ai_score:
             stats.rejected_ai += 1

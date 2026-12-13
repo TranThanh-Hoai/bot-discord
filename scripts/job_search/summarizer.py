@@ -19,7 +19,7 @@ PROMPT_TEMPLATE = """Bạn là trợ lý tuyển dụng IT. Hãy phân tích tin
 
 Trả về DUY NHẤT một JSON object hợp lệ với các trường:
 {{
-  "is_relevant": true/false (false nếu là bài blog chia sẻ lộ trình/kinh nghiệm/khóa học không phải tin tuyển dụng thật, hoặc thực chất là Senior/Middle đòi >= 2 năm kinh nghiệm, hoặc không thuộc ngành IT/Phần mềm),
+  "is_relevant": true/false (CHỈ true khi đây là tin DOANH NGHIỆP/HR đang tuyển dụng vị trí Intern/Fresher IT thật; false nếu là bài ứng viên tự đăng tìm việc, bài hỏi đáp/góp ý/sửa CV, link group tổng hợp, bài blog chia sẻ lộ trình/kinh nghiệm/khóa học, hoặc Senior/Middle đòi >= 2 năm kinh nghiệm),
   "reason": "Lý do ngắn gọn (bằng tiếng Việt)",
   "role": "Tên vị trí ngắn gọn",
   "company": "Tên công ty (hoặc 'Chưa rõ')",
@@ -47,7 +47,7 @@ Trả về DUY NHẤT một JSON object hợp lệ có dạng:
   "items": [
     {{
       "index": 0,
-      "is_relevant": true/false (false nếu là bài blog, góp ý/sửa CV, chia sẻ kinh nghiệm, khóa học không phải tin tuyển dụng thật, hoặc Senior/Middle đòi >= 2 năm kinh nghiệm, hoặc không thuộc ngành IT/Phần mềm),
+      "is_relevant": true/false (CHỈ true khi đây là tin DOANH NGHIỆP/HR đang tuyển dụng vị trí Intern/Fresher IT thật; false nếu là bài ứng viên tự đăng tìm việc, bài hỏi đáp/góp ý/sửa CV, link group tổng hợp, blog chia sẻ kinh nghiệm/khóa học, hoặc Senior/Middle đòi >= 2 năm kinh nghiệm),
       "reason": "Lý do ngắn gọn (tiếng Việt)",
       "role": "Tên vị trí ngắn gọn",
       "company": "Tên công ty (hoặc 'Chưa rõ')",
@@ -192,8 +192,8 @@ def _post_gemini_generate(model: str, prompt: str, config: AppConfig) -> request
     )
 
 
-def _discover_gemini_flash_model(config: AppConfig) -> str:
-    """Query Gemini /v1beta/models to find an available Flash model supporting generateContent."""
+def _list_gemini_flash_models(config: AppConfig) -> list[str]:
+    """Query Gemini /v1beta/models and return Flash models ordered by preference."""
     resp = requests.get(
         "https://generativelanguage.googleapis.com/v1beta/models",
         headers={"x-goog-api-key": config.gemini_api_key},
@@ -220,32 +220,60 @@ def _discover_gemini_flash_model(config: AppConfig) -> str:
     if not candidates:
         raise ValueError("No suitable Gemini Flash model found for this API key")
 
-    for preferred in ("gemini-flash-latest",):
-        if preferred in candidates:
-            return preferred
-    # Prefer non-lite latest flash models when available
-    non_lite = [m for m in candidates if "lite" not in m.lower()]
-    pool = non_lite or candidates
-    return sorted(pool)[-1]
+    non_lite = sorted([m for m in candidates if "lite" not in m.lower() and m != "gemini-flash-latest"], reverse=True)
+    lite = sorted([m for m in candidates if "lite" in m.lower()], reverse=True)
+    ordered = []
+    if "gemini-flash-latest" in candidates:
+        ordered.append("gemini-flash-latest")
+    ordered.extend(non_lite)
+    ordered.extend(lite)
+    return ordered
+
+
+def _extract_gemini_error(resp: requests.Response) -> str:
+    try:
+        data = resp.json()
+        msg = data.get("error", {}).get("message")
+        if msg:
+            return str(msg).splitlines()[0][:220]
+    except ValueError:
+        pass
+    return f"HTTP {resp.status_code}"
 
 
 def _call_gemini(prompt: str, config: AppConfig) -> str:
     global _DISCOVERED_GEMINI_MODEL
-    model = _DISCOVERED_GEMINI_MODEL or config.gemini_model
-    resp = _post_gemini_generate(model, prompt, config)
+    primary = _DISCOVERED_GEMINI_MODEL or config.gemini_model
+    resp = _post_gemini_generate(primary, prompt, config)
 
-    if resp.status_code == 404:
-        discovered = _discover_gemini_flash_model(config)
-        if discovered != model:
-            logger.info("Gemini model %s returned 404; switching to %s", model, discovered)
-            _DISCOVERED_GEMINI_MODEL = discovered
-            resp = _post_gemini_generate(discovered, prompt, config)
+    if resp.status_code in (404, 429):
+        first_err = _extract_gemini_error(resp)
+        try:
+            candidates = _list_gemini_flash_models(config)
+        except requests.RequestException:
+            candidates = []
 
-    if resp.status_code == 429:
-        time.sleep(2.5)
-        resp = _post_gemini_generate(_DISCOVERED_GEMINI_MODEL or model, prompt, config)
+        # Try alternate Flash/Flash-Lite models when primary hits 404 or 429 quota limits
+        for candidate in candidates:
+            if candidate == primary:
+                continue
+            alt_resp = _post_gemini_generate(candidate, prompt, config)
+            if alt_resp.status_code < 400:
+                logger.info("Gemini switched from %s (%s) to %s", primary, first_err, candidate)
+                _DISCOVERED_GEMINI_MODEL = candidate
+                resp = alt_resp
+                break
+        else:
+            if resp.status_code == 429:
+                logger.warning("Gemini 429 on %s: %s", primary, first_err)
+                time.sleep(3.0)
+                resp = _post_gemini_generate(primary, prompt, config)
 
+    if isinstance(resp.status_code, int) and resp.status_code >= 400:
+        detail = _extract_gemini_error(resp)
+        raise requests.HTTPError(f"{resp.status_code} ({detail})", response=resp)
     resp.raise_for_status()
+
     data = resp.json()
     candidates = data.get("candidates") or []
     parts = candidates[0]["content"]["parts"]

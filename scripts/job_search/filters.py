@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import urlparse
 
 from config import AppConfig
 from models import JobPost
@@ -25,7 +26,11 @@ def passes_keyword_filter(
     config: AppConfig,
     required_query: str = "",
 ) -> tuple[bool, str]:
-    """Check whether a job passes exclude, level, IT-domain, and optional ad-hoc query rules."""
+    """Check whether a job passes URL, exclude, level, IT-domain, and optional query rules."""
+    parsed = urlparse(job.canonical_url)
+    if parsed.netloc.endswith("google.com") and parsed.path == "/goto":
+        return False, "invalid_google_goto_url"
+
     text = job.searchable_text.lower()
 
     for bad_kw in config.exclude_keywords:

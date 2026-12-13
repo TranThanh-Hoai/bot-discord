@@ -104,8 +104,15 @@ DEFAULT_EXCLUDE_KEYWORDS = [
     "chỉnh sửa cv",
     "review cv",
     "góp ý cv",
+    "cần sửa gì",
+    "tại sao khó",
     "khóa học",
     "lộ trình học",
+    "em đang tìm",
+    "mình đang tìm",
+    "em muốn tìm",
+    "mình muốn tìm",
+    "em chào anh",
 ]
 
 

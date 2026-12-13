@@ -68,6 +68,14 @@ def test_keyword_filter_rules() -> None:
     )
     assert not passes_keyword_filter(cv_review_post, cfg)[0]
 
+    google_goto_post = JobPost(
+        title="[Intern] Java Backend Developer",
+        url="https://www.google.com/goto?gsessionid=abc&url=xyz",
+        snippet="Tuyển dụng Java Backend Intern",
+        source="search:serper",
+    )
+    assert passes_keyword_filter(google_goto_post, cfg) == (False, "invalid_google_goto_url")
+
 
 def test_sqlite_deduplication_and_recent(tmp_path: Path) -> None:
     storage = JobStorage(tmp_path / "test_jobs.db")
@@ -99,7 +107,7 @@ def test_summarizer_gemini_and_fallback() -> None:
         snippet="Làm việc với Node.js, PostgreSQL, Docker tại TP.HCM.",
         source="search:serper",
     )
-    mock_resp = MagicMock()
+    mock_resp = MagicMock(status_code=200)
     mock_resp.raise_for_status.return_value = None
     mock_resp.json.return_value = {
         "candidates": [
@@ -166,7 +174,7 @@ def test_summarizer_gemini_404_auto_discovers_model() -> None:
 
     assert summary.used_ai
     assert summary.score == 8
-    assert "gemini-3.8-flash" in mock_post.call_args_list[1].args[0]
+    assert "gemini-3.8-flash" in mock_post.call_args_list[-1].args[0]
 
 
 def test_summarizer_batch_filters_irrelevant() -> None:
