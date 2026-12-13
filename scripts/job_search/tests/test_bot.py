@@ -60,6 +60,14 @@ def test_keyword_filter_rules() -> None:
     assert passes_keyword_filter(good_job, cfg, required_query="java") == (True, "ok")
     assert not passes_keyword_filter(good_job, cfg, required_query="golang")[0]
 
+    cv_review_post = JobPost(
+        title="Nhờ mọi người góp ý CV thực tập sinh IT Backend",
+        url="https://facebook.com/groups/123/posts/456",
+        snippet="Mình sinh viên năm 3 muốn chỉnh sửa CV xin intern IT.",
+        source="search:serper",
+    )
+    assert not passes_keyword_filter(cv_review_post, cfg)[0]
+
 
 def test_sqlite_deduplication_and_recent(tmp_path: Path) -> None:
     storage = JobStorage(tmp_path / "test_jobs.db")
@@ -124,6 +132,41 @@ def test_summarizer_gemini_and_fallback() -> None:
         summary = summarize_job(job, ai_cfg)
     assert summary.used_ai
     assert summary.score == 9
+
+
+def test_summarizer_gemini_404_auto_discovers_model() -> None:
+    import summarizer
+
+    summarizer._DISCOVERED_GEMINI_MODEL = ""
+    job = JobPost(
+        title="Backend Intern",
+        url="https://topdev.vn/jobs/777",
+        snippet="Python",
+        source="search:serper",
+    )
+    not_found_resp = MagicMock(status_code=404)
+    models_resp = MagicMock(status_code=200)
+    models_resp.raise_for_status.return_value = None
+    models_resp.json.return_value = {
+        "models": [
+            {"name": "models/gemini-3.5-flash-lite", "supportedGenerationMethods": ["generateContent"]},
+            {"name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent"]},
+        ]
+    }
+    ok_resp = MagicMock(status_code=200)
+    ok_resp.raise_for_status.return_value = None
+    ok_resp.json.return_value = {
+        "candidates": [{"content": {"parts": [{"text": json.dumps({"is_relevant": True, "score": 8})}]}}]
+    }
+
+    ai_cfg = AppConfig(ai_provider="gemini", gemini_api_key="fake-key", gemini_model="gemini-2.5-flash")
+    with patch("summarizer.requests.post", side_effect=[not_found_resp, ok_resp]) as mock_post:
+        with patch("summarizer.requests.get", return_value=models_resp):
+            summary = summarize_job(job, ai_cfg)
+
+    assert summary.used_ai
+    assert summary.score == 8
+    assert "gemini-3.8-flash" in mock_post.call_args_list[1].args[0]
 
 
 def test_run_scan_and_cli_emit_json(tmp_path: Path, capsys, monkeypatch) -> None:

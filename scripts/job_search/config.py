@@ -100,6 +100,12 @@ DEFAULT_EXCLUDE_KEYWORDS = [
     "ít nhất 2 năm",
     "minimum 2 years",
     "at least 2 years",
+    "sửa cv",
+    "chỉnh sửa cv",
+    "review cv",
+    "góp ý cv",
+    "khóa học",
+    "lộ trình học",
 ]
 
 

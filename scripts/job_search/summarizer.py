@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 
 import requests
 
@@ -135,10 +136,13 @@ def build_fallback_summary(job: JobPost, config: AppConfig) -> JobSummary:
     )
 
 
-def _call_gemini(prompt: str, config: AppConfig) -> str:
+_DISCOVERED_GEMINI_MODEL: str = ""
+
+
+def _post_gemini_generate(model: str, prompt: str, config: AppConfig) -> requests.Response:
     url = (
         f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{config.gemini_model}:generateContent"
+        f"{model}:generateContent"
     )
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
@@ -147,7 +151,7 @@ def _call_gemini(prompt: str, config: AppConfig) -> str:
             "responseMimeType": "application/json",
         },
     }
-    resp = requests.post(
+    return requests.post(
         url,
         headers={
             "x-goog-api-key": config.gemini_api_key,
@@ -156,6 +160,61 @@ def _call_gemini(prompt: str, config: AppConfig) -> str:
         json=payload,
         timeout=config.request_timeout_seconds,
     )
+
+
+def _discover_gemini_flash_model(config: AppConfig) -> str:
+    """Query Gemini /v1beta/models to find an available Flash model supporting generateContent."""
+    resp = requests.get(
+        "https://generativelanguage.googleapis.com/v1beta/models",
+        headers={"x-goog-api-key": config.gemini_api_key},
+        timeout=config.request_timeout_seconds,
+    )
+    resp.raise_for_status()
+    models = resp.json().get("models") or []
+
+    candidates: list[str] = []
+    excluded_tags = ("tts", "image", "audio", "robotics", "computer-use", "embedding")
+    for item in models:
+        raw_name = str(item.get("name") or "")
+        model_id = raw_name.removeprefix("models/")
+        methods = item.get("supportedGenerationMethods") or []
+        lower_id = model_id.lower()
+        if "generateContent" not in methods:
+            continue
+        if "flash" not in lower_id:
+            continue
+        if any(tag in lower_id for tag in excluded_tags):
+            continue
+        candidates.append(model_id)
+
+    if not candidates:
+        raise ValueError("No suitable Gemini Flash model found for this API key")
+
+    for preferred in ("gemini-flash-latest",):
+        if preferred in candidates:
+            return preferred
+    # Prefer non-lite latest flash models when available
+    non_lite = [m for m in candidates if "lite" not in m.lower()]
+    pool = non_lite or candidates
+    return sorted(pool)[-1]
+
+
+def _call_gemini(prompt: str, config: AppConfig) -> str:
+    global _DISCOVERED_GEMINI_MODEL
+    model = _DISCOVERED_GEMINI_MODEL or config.gemini_model
+    resp = _post_gemini_generate(model, prompt, config)
+
+    if resp.status_code == 404:
+        discovered = _discover_gemini_flash_model(config)
+        if discovered != model:
+            logger.info("Gemini model %s returned 404; switching to %s", model, discovered)
+            _DISCOVERED_GEMINI_MODEL = discovered
+            resp = _post_gemini_generate(discovered, prompt, config)
+
+    if resp.status_code == 429:
+        time.sleep(2.5)
+        resp = _post_gemini_generate(_DISCOVERED_GEMINI_MODEL or model, prompt, config)
+
     resp.raise_for_status()
     data = resp.json()
     candidates = data.get("candidates") or []
