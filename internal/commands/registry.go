@@ -42,6 +42,13 @@ func (r *Registry) add(cmd Command) {
 	r.commands[cmd.Definition.Name] = cmd
 }
 
+// Register adds one or more commands to the registry.
+func (r *Registry) Register(cmds ...Command) {
+	for _, cmd := range cmds {
+		r.add(cmd)
+	}
+}
+
 // RegisterAll registers all commands with Discord for the given guild (or globally if guildID is empty).
 func (r *Registry) RegisterAll(s *discordgo.Session, guildID string) error {
 	appID := s.State.User.ID

@@ -32,18 +32,18 @@ Tài liệu này mô tả lộ trình phát triển tổng thể cho Discord RPG
 **Mục tiêu:** Người chơi có thể tạo nhân vật, xem hồ sơ, săn quái theo lượt bằng Button, nhận vàng/EXP/đồ và mua vật phẩm.
 
 1. **Domain & Balance (`internal/rpg/model`, `internal/rpg/engine`):**
-   - Định nghĩa Class khởi đầu: `Warrior`, `Mage`, `Assassin`, `Archer` (chỉ số gốc + tăng trưởng mỗi cấp).
-   - Công thức EXP lên cấp, sát thương vật lý/phép, chí mạng, phòng thủ.
-   - Danh mục quái vật theo khu vực/cấp độ và danh mục vật phẩm cơ bản (Bình máu, Bình mana, Vũ khí/Giáp sơ cấp).
+   - [x] Định nghĩa Class khởi đầu: `Warrior`, `Mage`, `Assassin`, `Archer` (chỉ số gốc + tăng trưởng mỗi cấp).
+   - [x] Công thức EXP lên cấp, sát thương vật lý/phép, chí mạng, phòng thủ.
+   - [x] Danh mục quái vật theo khu vực/cấp độ và danh mục vật phẩm cơ bản (Bình máu, Bình mana, Vũ khí/Giáp sơ cấp).
 2. **Storage Repositories mở rộng:**
-   - `inventory_repo.go`: thêm/bớt vật phẩm, trang bị/tháo trang bị, tính tổng chỉ số nhân vật.
+   - [x] `inventory_repo.go`: thêm/bớt vật phẩm, trang bị/tháo trang bị, tính tổng chỉ số nhân vật.
 3. **Slash Commands & Interactive Flows:**
-   - `/start`: Tạo nhân vật (chọn Class bằng Select Menu + đặt tên bằng Modal).
-   - `/profile`: Embed hiển thị chỉ số, thanh HP/MP/EXP trực quan, trang bị đang mặc.
-   - `/hunt` (hoặc `/battle`): Gặp quái ngẫu nhiên, giao diện chiến đấu theo lượt bằng Button (`[⚔️ Đánh]`, `[✨ Kỹ năng]`, `[🧪 Hồi máu]`, `[🏃 Chạy]`).
-   - `/inventory`: Xem túi đồ (có phân trang nếu nhiều), dùng vật phẩm / trang bị.
-   - `/shop`: Xem cửa hàng, mua vật phẩm bằng vàng.
-   - `/daily`: Điểm danh hàng ngày kèm streak thưởng vàng/stamina.
+   - [x] `/start`: Tạo nhân vật (chọn Class bằng Select Menu + đặt tên bằng Modal).
+   - [x] `/profile`: Embed hiển thị chỉ số, thanh HP/MP/EXP trực quan, trang bị đang mặc.
+   - [x] `/hunt`: Gặp quái ngẫu nhiên, giao diện chiến đấu theo lượt bằng Button (`[⚔️ Đánh]`, `[✨ Kỹ năng]`, `[🧪 Hồi máu]`, `[🏃 Chạy]`).
+   - [x] `/inventory`: Xem túi đồ (có phân trang nếu nhiều), dùng vật phẩm / trang bị.
+   - [x] `/shop`: Xem cửa hàng, mua vật phẩm bằng vàng.
+   - [x] `/daily`: Điểm danh hàng ngày kèm streak thưởng vàng/stamina.
 
 **Definition of Done:** Hoàn thành vòng lặp `/start` → `/hunt` → lên cấp → `/shop` → `/inventory` → `/profile` không lỗi race condition.
 

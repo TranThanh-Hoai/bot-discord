@@ -60,6 +60,10 @@ func New(cfg *config.Config, log *slog.Logger) (*Bot, error) {
 	cooldownMgr := cooldown.NewManager()
 	sessionMgr := session.NewManager()
 
+	rpgHandler := commands.NewRPGHandler(store, cooldownMgr, sessionMgr, log)
+	registry.Register(rpgHandler.Commands()...)
+	rpgHandler.RegisterInteractions(router)
+
 	dgSession.AddHandler(handlers.OnReady(log))
 	dgSession.AddHandler(handlers.OnInteractionCreate(registry, router, log))
 

@@ -17,15 +17,26 @@ internal/
     ready.go                  # OnReady event
     interaction.go            # Dispatch Slash Commands, Message Components (Button/Select), Modals
   commands/
-    registry.go               # Slash command registry (/ping, các lệnh RPG sẽ đăng ký tại đây)
+    registry.go               # Slash command registry (/ping + các lệnh RPG qua Register)
     ping.go                   # Lệnh /ping cơ bản
+    rpg_handler.go            # RPGHandler gom Slash commands & đăng ký Interaction Router
+    rpg_start.go              # /start (chọn Class bằng Select Menu + Modal đặt tên)
+    rpg_profile.go            # /profile (Embed hồ sơ, thanh HP/MP/EXP/Stamina, trang bị)
+    rpg_hunt.go               # /hunt (chiến đấu theo lượt bằng Button trong Session WithLock)
+    rpg_inventory.go          # /inventory (túi đồ phân trang, dùng consumable / trang bị-tháo)
+    rpg_shop.go               # /shop (cửa hàng phân trang, mua hàng atomic)
+    rpg_daily.go              # /daily (điểm danh hàng ngày theo UTC + streak)
   interactions/
     router.go                 # Router cho Button/SelectMenu/Modal (exact & longest-prefix match)
   storage/
     sqlite.go                 # Kết nối SQLite (WAL, FK ON, busy_timeout, MaxOpenConns=1)
     migrations.go             # Versioned SQL migrations (bảng schema_migrations)
     player_repo.go            # Model Player & CRUD cơ bản (players table)
+    inventory_repo.go         # Inventory CRUD, equip/unequip theo slot, BuyItem atomic
   rpg/
+    model/                    # Catalog Classes, Items, Monsters & EffectiveStats
+    engine/                   # Công thức EXP, EffectiveStats, Daily streak, Combat turn engine
+    ui/                       # Embed, ProgressBar, Button/Select/Modal builders
     cooldown/manager.go       # Cooldown per (userID, action), thread-safe, auto-cleanup loop
     session/manager.go        # Active session per user (1 user = 1 active session), per-session lock
 pkg/logger/logger.go          # Structured logger (slog)
