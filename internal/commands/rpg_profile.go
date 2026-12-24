@@ -81,5 +81,8 @@ func (h *RPGHandler) loadProfile(
 		return nil, model.EffectiveStats{}, nil, err
 	}
 	stats := engine.ComputeEffectiveStats(player, equipped)
+	if g, gErr := h.store.GetPlayerGuild(ctx, userID); gErr == nil && g != nil {
+		stats = engine.ApplyGuildBuff(stats, g.Level)
+	}
 	return player, stats, equipped, nil
 }

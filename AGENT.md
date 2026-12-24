@@ -26,13 +26,23 @@ internal/
     rpg_inventory.go          # /inventory (túi đồ phân trang, dùng consumable / trang bị-tháo)
     rpg_shop.go               # /shop (cửa hàng phân trang, mua hàng atomic)
     rpg_daily.go              # /daily (điểm danh hàng ngày theo UTC + streak)
+    rpg_upgrade.go            # /upgrade (cường hóa trang bị +1..+10, Đá & Bùa Bảo Vệ)
+    rpg_dungeon.go            # /dungeon (leo tháp: quái → buff Roguelike → Boss tầng)
+    rpg_quest.go              # /quest (nhiệm vụ ngày/tuần & nhận thưởng)
+    rpg_duel.go               # /duel @user (PvP theo lượt)
+    rpg_boss.go               # /boss (World Boss toàn server + scheduler tự động)
+    rpg_trade.go              # /trade @user (giao dịch 2 chiều an toàn)
+    rpg_leaderboard.go        # /leaderboard (Level, Power, Gold, Tower)
+    rpg_guild.go              # /guild (lập hội, quỹ, buff chung, phụ bản tổ đội)
   interactions/
     router.go                 # Router cho Button/SelectMenu/Modal (exact & longest-prefix match)
   storage/
     sqlite.go                 # Kết nối SQLite (WAL, FK ON, busy_timeout, MaxOpenConns=1)
-    migrations.go             # Versioned SQL migrations (bảng schema_migrations)
+    migrations.go             # Versioned SQL migrations (v1 base, v2 phase3, v3 phase4)
     player_repo.go            # Model Player & CRUD cơ bản (players table)
-    inventory_repo.go         # Inventory CRUD, equip/unequip theo slot, BuyItem atomic
+    inventory_repo.go         # Inventory CRUD, equip/unequip theo slot, BuyItem & UpgradeItemTx
+    quest_repo.go             # Quest progress tracking & atomic reward claim
+    social_repo.go            # Duel results, atomic trade swap, leaderboard & Guild CRUD
   rpg/
     model/                    # Catalog Classes, Items, Monsters & EffectiveStats
     engine/                   # Công thức EXP, EffectiveStats, Daily streak, Combat turn engine

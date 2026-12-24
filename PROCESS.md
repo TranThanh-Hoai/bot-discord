@@ -1,7 +1,7 @@
 # PROCESS.md — Theo Dõi Tiến Độ Triển Khai
 
-- **Branch hiện tại:** `feat/rpg-phase-2`
-- **Giai đoạn đang thực hiện:** Giai đoạn 2 — MVP Chơi Được Ngay (Core RPG Loop)
+- **Branch hiện tại:** `feat/rpg-phase-4`
+- **Giai đoạn đang thực hiện:** Đã hoàn thành toàn bộ Giai đoạn 1 → 4
 - **Cập nhật gần nhất:** 2026-12-24
 
 ---
@@ -11,8 +11,8 @@
 |---|---|---|
 | Giai đoạn 1 | Nền tảng kỹ thuật (Core Infrastructure) | ✅ Hoàn thành |
 | Giai đoạn 2 | MVP chơi được ngay (Core RPG Loop) | ✅ Hoàn thành |
-| Giai đoạn 3 | Chiều sâu RPG (Progression & Build) | ⏳ Chưa bắt đầu |
-| Giai đoạn 4 | Tương tác cộng đồng (Multiplayer & Social) | ⏳ Chưa bắt đầu |
+| Giai đoạn 3 | Chiều sâu RPG (Progression & Build) | ✅ Hoàn thành |
+| Giai đoạn 4 | Tương tác cộng đồng (Multiplayer & Social) | ✅ Hoàn thành |
 
 ---
 
@@ -41,20 +41,23 @@
 - [x] Triển khai đầy đủ 6 slash commands & luồng tương tác (`/start`, `/profile`, `/hunt`, `/inventory`, `/shop`, `/daily`) trong `internal/commands/rpg_*.go`, tích hợp vào `internal/bot/bot.go` + integration & concurrency tests (`rpg_test.go`).
 
 ### Giai đoạn 3 — Chiều Sâu RPG
-- [ ] Hệ thống độ hiếm trang bị & chỉ số phụ.
-- [ ] Lệnh `/upgrade` (cường hóa trang bị).
-- [ ] Hệ thống kỹ năng theo Class & hiệu ứng trạng thái.
-- [ ] Lệnh `/dungeon` (leo tháp / chọn buff).
-- [ ] Lệnh `/quest` & hồi phục Stamina.
+- [x] Hệ thống độ hiếm trang bị (`Common` → `Legendary`) & dòng chỉ số phụ ngẫu nhiên lưu trong `metadata_json`.
+- [x] Lệnh `/upgrade` (cường hóa trang bị `+1`..`+10`, Đá Cường Hóa, Bùa Bảo Vệ, transaction atomic).
+- [x] Hệ thống 4 kỹ năng/Class mở khóa theo level (cooldown + MP) & hiệu ứng trạng thái (`Stun`, `Poison`, `Burn`, `Shield`, `Lifesteal`).
+- [x] Lệnh `/dungeon` (leo tháp nhiều tầng: quái → chọn buff Roguelike → Boss tầng, lưu kỷ lục `tower_floor`).
+- [x] Lệnh `/quest` (nhiệm vụ ngày/tuần tự động cập nhật tiến độ) & hồi phục Stamina thụ động theo thời gian.
 
 ### Giai đoạn 4 — Tương Tác Cộng Đồng
-- [ ] Lệnh `/duel @user` (PvP).
-- [ ] Sự kiện World Boss theo lịch.
-- [ ] Lệnh `/trade @user` & `/leaderboard`.
-- [ ] Hệ thống Guild / Party.
+- [x] Lệnh `/duel @user` (PvP theo lượt với nút Chấp nhận / Từ chối, lưu `duel_wins`/`duel_losses`).
+- [x] Sự kiện World Boss (`/boss status|spawn` + scheduler tự động qua `RPG_BOSS_CHANNEL_ID`, chia thưởng theo damage + last hit).
+- [x] Lệnh `/trade @user` (giao dịch vàng/vật phẩm an toàn 2 chiều, tự reset xác nhận khi sửa đề nghị, swap atomic).
+- [x] Lệnh `/leaderboard` (xếp hạng Level, Lực chiến, Vàng, Tầng Tháp kèm Select Menu đổi tiêu chí).
+- [x] Hệ thống Guild (`/guild create|info|list|join|leave|donate|raid`) với quỹ hội, buff chung và phụ bản tổ đội.
 
 ---
 
 ## Nhật ký thay đổi (Changelog)
+- **2026-12-24 (`feat/rpg-phase-4`):** Hoàn tất Giai đoạn 4 — migration v3 (`duel_wins`/`duel_losses`, `guilds`, `guild_members`), `social_repo.go`, multiplayer engine (`DuelState`, `WorldBossState`, `TradeState`, `CombatPower`, `GuildBuff`), UI Phase 4, và 5 lệnh cộng đồng (`/duel`, `/boss`, `/trade`, `/leaderboard`, `/guild`) kèm world boss scheduler & test tích hợp.
+- **2026-12-24 (`feat/rpg-phase-3`):** Hoàn tất Giai đoạn 3 — migration v2 (`tower_floor`, `stamina_updated_at`, `player_quests`), độ hiếm + substats (`metadata_json`), 4 kỹ năng/Class + status effects (`Stun`/`Poison`/`Burn`/`Shield`/`Lifesteal`), hồi phục Stamina thụ động, và 3 lệnh `/upgrade`, `/dungeon`, `/quest`.
 - **2026-12-24 (`feat/rpg-phase-2`):** Hoàn tất Giai đoạn 2 — xây dựng domain models (`model`), combat/progression engine (`engine`), inventory repository (`inventory_repo.go`), UI Embed/Component builders (`ui`), và 6 lệnh RPG tương tác (`/start`, `/profile`, `/hunt`, `/inventory`, `/shop`, `/daily`) tích hợp vào `Bot` kèm unit/integration/concurrency tests.
 - **2026-12-23 (`feat/rpg-phase-1`):** Hoàn tất Giai đoạn 1 — cài đặt SQLite storage + migration v1 + Player CRUD, Interaction Router (Button/Select/Modal), Cooldown Manager, Session Manager, wiring vào `Bot`, kiểm thử unit test và khởi tạo `AGENT.md`, `PLAN.md`, `PROCESS.md`.

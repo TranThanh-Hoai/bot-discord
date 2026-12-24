@@ -56,15 +56,20 @@ func TestRPGCommandsAndRouterRegistration(t *testing.T) {
 	h, _ := newTestRPGHandler(t)
 	cmds := h.Commands()
 	expected := map[string]bool{
-		"start":     false,
-		"profile":   false,
-		"hunt":      false,
-		"inventory": false,
-		"shop":      false,
-		"daily":     false,
-		"upgrade":   false,
-		"dungeon":   false,
-		"quest":     false,
+		"start":       false,
+		"profile":     false,
+		"hunt":        false,
+		"inventory":   false,
+		"shop":        false,
+		"daily":       false,
+		"upgrade":     false,
+		"dungeon":     false,
+		"quest":       false,
+		"duel":        false,
+		"boss":        false,
+		"trade":       false,
+		"leaderboard": false,
+		"guild":       false,
 	}
 	for _, c := range cmds {
 		if _, ok := expected[c.Definition.Name]; !ok {

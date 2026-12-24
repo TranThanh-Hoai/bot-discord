@@ -53,29 +53,29 @@ Tài liệu này mô tả lộ trình phát triển tổng thể cho Discord RPG
 **Mục tiêu:** Tạo động lực cày cuốc dài hạn và đa dạng lối chơi (build).
 
 - **Trang bị & Cường hóa:**
-  - Phân bậc độ hiếm: Common → Uncommon → Rare → Epic → Legendary.
-  - Dòng chỉ số phụ ngẫu nhiên lưu trong `metadata_json`.
-  - Lệnh `/upgrade`: cường hóa trang bị (`+1`, `+2`...) dùng vàng + nguyên liệu, có tỉ lệ thành công/bảo vệ.
+  - [x] Phân bậc độ hiếm: Common → Uncommon → Rare → Epic → Legendary.
+  - [x] Dòng chỉ số phụ ngẫu nhiên lưu trong `metadata_json`.
+  - [x] Lệnh `/upgrade`: cường hóa trang bị (`+1`, `+2`...) dùng vàng + nguyên liệu, có tỉ lệ thành công/bảo vệ.
 - **Kỹ năng & Hiệu ứng trạng thái:**
-  - Mỗi Class có 3–4 kỹ năng mở khóa theo mốc level (tiêu tốn MP / có cooldown lượt).
-  - Status effects: Choáng (Stun), Độc (Poison), Thiêu đốt (Burn), Khiên (Shield), Hút máu (Lifesteal).
+  - [x] Mỗi Class có 4 kỹ năng mở khóa theo mốc level (tiêu tốn MP / có cooldown lượt).
+  - [x] Status effects: Choáng (Stun), Độc (Poison), Thiêu đốt (Burn), Khiên (Shield), Hút máu (Lifesteal).
 - **Dungeon / Leo Tháp (`/dungeon`):**
-  - Chuỗi nhiều tầng liên tiếp (quái → sự kiện/chọn buff Roguelike → Boss tầng).
-  - Rơi nguyên liệu hiếm và trang bị bậc cao.
+  - [x] Chuỗi nhiều tầng liên tiếp (quái → sự kiện/chọn buff Roguelike → Boss tầng).
+  - [x] Rơi nguyên liệu hiếm và trang bị bậc cao.
 - **Nhiệm vụ & Năng lượng (`/quest`):**
-  - Nhiệm vụ ngày / nhiệm vụ tuần với phần thưởng cố định.
-  - Cơ chế hồi phục Stamina theo thời gian.
+  - [x] Nhiệm vụ ngày / nhiệm vụ tuần với phần thưởng cố định.
+  - [x] Cơ chế hồi phục Stamina theo thời gian.
 
 ---
 
 ## Giai đoạn 4 — Tương Tác Cộng Đồng (Multiplayer & Social)
 **Mục tiêu:** Biến RPG thành hoạt động chung sôi nổi của server Discord.
 
-- **PvP (`/duel @user`):** Thách đấu theo lượt giữa 2 người chơi trong kênh chat (nút Chấp nhận / Từ chối).
+- [x] **PvP (`/duel @user`):** Thách đấu theo lượt giữa 2 người chơi trong kênh chat (nút Chấp nhận / Từ chối).
 - **World Boss:**
-  - Boss tự động xuất hiện theo lịch hoặc sự kiện ngẫu nhiên trên kênh chỉ định.
-  - Cả server bấm nút tham gia góp sát thương, chia thưởng theo tổng damage & last hit.
+  - [x] Boss tự động xuất hiện theo lịch hoặc triệu hồi thủ công (`/boss status|spawn`) trên kênh chỉ định (`RPG_BOSS_CHANNEL_ID`).
+  - [x] Cả server bấm nút tham gia góp sát thương, chia thưởng theo tổng damage & last hit.
 - **Kinh tế & Xã hội:**
-  - `/trade @user`: giao dịch vàng/vật phẩm an toàn có bước xác nhận 2 chiều.
-  - `/leaderboard`: bảng xếp hạng theo Level, Lực chiến, Vàng, Tầng Tháp.
-  - **Guild / Party:** lập hội, quỹ guild, buff chung và phụ bản tổ đội.
+  - [x] `/trade @user`: giao dịch vàng/vật phẩm an toàn có bước xác nhận 2 chiều.
+  - [x] `/leaderboard`: bảng xếp hạng theo Level, Lực chiến, Vàng, Tầng Tháp.
+  - [x] **Guild / Party (`/guild`):** lập hội, quỹ guild, buff chung và phụ bản tổ đội.

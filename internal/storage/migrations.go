@@ -82,6 +82,36 @@ CREATE TABLE IF NOT EXISTS player_quests (
 CREATE INDEX IF NOT EXISTS idx_player_quests_user_period ON player_quests(user_id, period_key);
 `,
 	},
+	{
+		version: 3,
+		name:    "rpg_phase4_social",
+		sql: `
+ALTER TABLE players ADD COLUMN duel_wins INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE players ADD COLUMN duel_losses INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS guilds (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	name TEXT NOT NULL UNIQUE,
+	leader_id TEXT NOT NULL REFERENCES players(user_id),
+	description TEXT NOT NULL DEFAULT '',
+	level INTEGER NOT NULL DEFAULT 1,
+	exp INTEGER NOT NULL DEFAULT 0,
+	fund INTEGER NOT NULL DEFAULT 0,
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS guild_members (
+	guild_id INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+	user_id TEXT NOT NULL UNIQUE REFERENCES players(user_id) ON DELETE CASCADE,
+	role TEXT NOT NULL DEFAULT 'member',
+	contributed INTEGER NOT NULL DEFAULT 0,
+	joined_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	PRIMARY KEY (guild_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_guild_members_guild_id ON guild_members(guild_id);
+`,
+	},
 }
 
 func (s *Store) migrate() error {

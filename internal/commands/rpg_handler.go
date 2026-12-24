@@ -3,6 +3,7 @@ package commands
 import (
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"bot-discord/internal/interactions"
@@ -23,12 +24,17 @@ const (
 
 // RPGHandler coordinates all RPG slash commands and component/modal interactions.
 type RPGHandler struct {
-	store     *storage.Store
-	cooldowns *cooldown.Manager
-	sessions  *session.Manager
-	log       *slog.Logger
-	rng       engine.RNG
-	now       func() time.Time
+	store       *storage.Store
+	cooldowns   *cooldown.Manager
+	sessions    *session.Manager
+	log         *slog.Logger
+	rng         engine.RNG
+	now         func() time.Time
+	socialMu    sync.RWMutex
+	duels       map[string]*engine.DuelState
+	trades      map[string]*engine.TradeState
+	worldBoss   *engine.WorldBossState
+	guildBosses map[int64]*engine.WorldBossState
 }
 
 // NewRPGHandler constructs a new RPGHandler with injected dependencies.
@@ -42,12 +48,15 @@ func NewRPGHandler(
 		log = slog.Default()
 	}
 	return &RPGHandler{
-		store:     store,
-		cooldowns: cooldowns,
-		sessions:  sessions,
-		log:       log,
-		rng:       engine.DefaultRNG(),
-		now:       time.Now,
+		store:       store,
+		cooldowns:   cooldowns,
+		sessions:    sessions,
+		log:         log,
+		rng:         engine.DefaultRNG(),
+		now:         time.Now,
+		duels:       make(map[string]*engine.DuelState),
+		trades:      make(map[string]*engine.TradeState),
+		guildBosses: make(map[int64]*engine.WorldBossState),
 	}
 }
 
@@ -63,6 +72,11 @@ func (h *RPGHandler) Commands() []Command {
 		h.cmdUpgrade(),
 		h.cmdDungeon(),
 		h.cmdQuest(),
+		h.cmdDuel(),
+		h.cmdBoss(),
+		h.cmdTrade(),
+		h.cmdLeaderboard(),
+		h.cmdGuild(),
 	}
 }
 
@@ -79,6 +93,12 @@ func (h *RPGHandler) RegisterInteractions(router *interactions.Router) {
 	router.HandleComponentPrefix("rpg:upgrade:", h.handleUpgradeInteraction)
 	router.HandleComponentPrefix("rpg:dungeon:", h.handleDungeonInteraction)
 	router.HandleComponentPrefix("rpg:quest:", h.handleQuestInteraction)
+	router.HandleComponentPrefix("rpg:duel:", h.handleDuelInteraction)
+	router.HandleComponentPrefix("rpg:boss:", h.handleBossInteraction)
+	router.HandleComponentPrefix("rpg:guildboss:", h.handleGuildBossInteraction)
+	router.HandleComponentPrefix("rpg:trade:", h.handleTradeInteraction)
+	router.HandleModalPrefix("rpg:trade:goldmodal:", h.handleTradeGoldModal)
+	router.HandleComponentPrefix("rpg:leaderboard:", h.handleLeaderboardInteraction)
 }
 
 func interactionUser(i *discordgo.InteractionCreate) *discordgo.User {

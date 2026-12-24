@@ -32,6 +32,8 @@ type Player struct {
 	DailyStreak      int
 	LastDailyAt      *time.Time
 	TowerFloor       int
+	DuelWins         int
+	DuelLosses       int
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 }
@@ -42,8 +44,9 @@ func (s *Store) CreatePlayer(ctx context.Context, p *Player) error {
 INSERT INTO players (
 	user_id, name, class, level, exp, gold,
 	hp, max_hp, mp, max_mp, atk, def, crit_rate,
-	stamina, max_stamina, stamina_updated_at, daily_streak, last_daily_at, tower_floor
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	stamina, max_stamina, stamina_updated_at, daily_streak, last_daily_at, tower_floor,
+	duel_wins, duel_losses
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 	now := time.Now().UTC()
 	if p.StaminaUpdatedAt == nil {
@@ -54,6 +57,7 @@ INSERT INTO players (
 		p.UserID, p.Name, p.Class, p.Level, p.Exp, p.Gold,
 		p.HP, p.MaxHP, p.MP, p.MaxMP, p.ATK, p.DEF, p.CritRate,
 		p.Stamina, p.MaxStamina, p.StaminaUpdatedAt, p.DailyStreak, p.LastDailyAt, p.TowerFloor,
+		p.DuelWins, p.DuelLosses,
 	)
 	if err != nil {
 		return fmt.Errorf("create player %q: %w", p.UserID, err)
@@ -68,7 +72,7 @@ SELECT
 	user_id, name, class, level, exp, gold,
 	hp, max_hp, mp, max_mp, atk, def, crit_rate,
 	stamina, max_stamina, stamina_updated_at, daily_streak, last_daily_at, tower_floor,
-	created_at, updated_at
+	duel_wins, duel_losses, created_at, updated_at
 FROM players
 WHERE user_id = ?`
 
@@ -79,7 +83,7 @@ WHERE user_id = ?`
 		&p.UserID, &p.Name, &p.Class, &p.Level, &p.Exp, &p.Gold,
 		&p.HP, &p.MaxHP, &p.MP, &p.MaxMP, &p.ATK, &p.DEF, &p.CritRate,
 		&p.Stamina, &p.MaxStamina, &staminaUpdated, &p.DailyStreak, &lastDaily, &p.TowerFloor,
-		&p.CreatedAt, &p.UpdatedAt,
+		&p.DuelWins, &p.DuelLosses, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound

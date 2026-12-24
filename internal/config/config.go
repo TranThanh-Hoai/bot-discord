@@ -18,6 +18,8 @@ type Config struct {
 	AppEnv            string
 	LogLevel          string
 	RPGDBPath         string
+	RPGBossChannelID  string
+	RPGBossInterval   int
 	JobChannelID      string
 	JobDailyTimes     []string
 	JobPythonBin      string
@@ -46,12 +48,21 @@ func Load() (*Config, error) {
 		pythonBin = detectPythonBin()
 	}
 
+	bossIntervalMin := 180
+	if raw := strings.TrimSpace(os.Getenv("RPG_BOSS_INTERVAL_MINUTES")); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			bossIntervalMin = parsed
+		}
+	}
+
 	cfg := &Config{
 		DiscordToken:      os.Getenv("DISCORD_TOKEN"),
 		GuildID:           os.Getenv("DISCORD_GUILD_ID"),
 		AppEnv:            getEnvOrDefault("APP_ENV", "development"),
 		LogLevel:          getEnvOrDefault("LOG_LEVEL", "info"),
 		RPGDBPath:         getEnvOrDefault("RPG_DB_PATH", "data/rpg.db"),
+		RPGBossChannelID:  strings.TrimSpace(os.Getenv("RPG_BOSS_CHANNEL_ID")),
+		RPGBossInterval:   bossIntervalMin,
 		JobChannelID:      strings.TrimSpace(os.Getenv("DISCORD_JOB_CHANNEL_ID")),
 		JobDailyTimes:     dailyTimes,
 		JobPythonBin:      pythonBin,

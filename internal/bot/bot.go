@@ -24,6 +24,7 @@ type Bot struct {
 	cfg               *config.Config
 	registry          *commands.Registry
 	interactionRouter *interactions.Router
+	rpgHandler        *commands.RPGHandler
 	store             *storage.Store
 	cooldowns         *cooldown.Manager
 	sessions          *session.Manager
@@ -74,6 +75,7 @@ func New(cfg *config.Config, log *slog.Logger) (*Bot, error) {
 		cfg:               cfg,
 		registry:          registry,
 		interactionRouter: router,
+		rpgHandler:        rpgHandler,
 		store:             store,
 		cooldowns:         cooldownMgr,
 		sessions:          sessionMgr,
@@ -97,6 +99,7 @@ func (b *Bot) Start() error {
 
 	b.cooldowns.StartCleanupLoop(b.ctx, time.Minute)
 	b.sessions.StartCleanupLoop(b.ctx, time.Minute)
+	b.rpgHandler.StartWorldBossScheduler(b.ctx, b.session, b.cfg.RPGBossChannelID, b.cfg.RPGBossInterval)
 	b.jobService.StartDailyScheduler(b.ctx, b.session, b.cfg.JobChannelID, b.cfg.JobDailyTimes)
 	return nil
 }
