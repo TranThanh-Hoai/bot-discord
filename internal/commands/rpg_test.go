@@ -62,6 +62,9 @@ func TestRPGCommandsAndRouterRegistration(t *testing.T) {
 		"inventory": false,
 		"shop":      false,
 		"daily":     false,
+		"upgrade":   false,
+		"dungeon":   false,
+		"quest":     false,
 	}
 	for _, c := range cmds {
 		if _, ok := expected[c.Definition.Name]; !ok {

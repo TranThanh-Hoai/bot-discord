@@ -13,25 +13,27 @@ var ErrNotFound = errors.New("record not found")
 
 // Player represents an RPG character owned by a Discord user.
 type Player struct {
-	UserID      string
-	Name        string
-	Class       string
-	Level       int
-	Exp         int64
-	Gold        int64
-	HP          int
-	MaxHP       int
-	MP          int
-	MaxMP       int
-	ATK         int
-	DEF         int
-	CritRate    float64
-	Stamina     int
-	MaxStamina  int
-	DailyStreak int
-	LastDailyAt *time.Time
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	UserID           string
+	Name             string
+	Class            string
+	Level            int
+	Exp              int64
+	Gold             int64
+	HP               int
+	MaxHP            int
+	MP               int
+	MaxMP            int
+	ATK              int
+	DEF              int
+	CritRate         float64
+	Stamina          int
+	MaxStamina       int
+	StaminaUpdatedAt *time.Time
+	DailyStreak      int
+	LastDailyAt      *time.Time
+	TowerFloor       int
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 // CreatePlayer inserts a new player record.
@@ -40,13 +42,18 @@ func (s *Store) CreatePlayer(ctx context.Context, p *Player) error {
 INSERT INTO players (
 	user_id, name, class, level, exp, gold,
 	hp, max_hp, mp, max_mp, atk, def, crit_rate,
-	stamina, max_stamina, daily_streak, last_daily_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	stamina, max_stamina, stamina_updated_at, daily_streak, last_daily_at, tower_floor
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+
+	now := time.Now().UTC()
+	if p.StaminaUpdatedAt == nil {
+		p.StaminaUpdatedAt = &now
+	}
 
 	_, err := s.db.ExecContext(ctx, query,
 		p.UserID, p.Name, p.Class, p.Level, p.Exp, p.Gold,
 		p.HP, p.MaxHP, p.MP, p.MaxMP, p.ATK, p.DEF, p.CritRate,
-		p.Stamina, p.MaxStamina, p.DailyStreak, p.LastDailyAt,
+		p.Stamina, p.MaxStamina, p.StaminaUpdatedAt, p.DailyStreak, p.LastDailyAt, p.TowerFloor,
 	)
 	if err != nil {
 		return fmt.Errorf("create player %q: %w", p.UserID, err)
@@ -60,17 +67,18 @@ func (s *Store) GetPlayer(ctx context.Context, userID string) (*Player, error) {
 SELECT
 	user_id, name, class, level, exp, gold,
 	hp, max_hp, mp, max_mp, atk, def, crit_rate,
-	stamina, max_stamina, daily_streak, last_daily_at,
+	stamina, max_stamina, stamina_updated_at, daily_streak, last_daily_at, tower_floor,
 	created_at, updated_at
 FROM players
 WHERE user_id = ?`
 
 	var p Player
 	var lastDaily sql.NullTime
+	var staminaUpdated sql.NullTime
 	err := s.db.QueryRowContext(ctx, query, userID).Scan(
 		&p.UserID, &p.Name, &p.Class, &p.Level, &p.Exp, &p.Gold,
 		&p.HP, &p.MaxHP, &p.MP, &p.MaxMP, &p.ATK, &p.DEF, &p.CritRate,
-		&p.Stamina, &p.MaxStamina, &p.DailyStreak, &lastDaily,
+		&p.Stamina, &p.MaxStamina, &staminaUpdated, &p.DailyStreak, &lastDaily, &p.TowerFloor,
 		&p.CreatedAt, &p.UpdatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -83,6 +91,10 @@ WHERE user_id = ?`
 		t := lastDaily.Time
 		p.LastDailyAt = &t
 	}
+	if staminaUpdated.Valid {
+		t := staminaUpdated.Time
+		p.StaminaUpdatedAt = &t
+	}
 	return &p, nil
 }
 
@@ -92,15 +104,15 @@ func (s *Store) UpdatePlayer(ctx context.Context, p *Player) error {
 UPDATE players SET
 	name = ?, class = ?, level = ?, exp = ?, gold = ?,
 	hp = ?, max_hp = ?, mp = ?, max_mp = ?, atk = ?, def = ?, crit_rate = ?,
-	stamina = ?, max_stamina = ?, daily_streak = ?, last_daily_at = ?,
-	updated_at = CURRENT_TIMESTAMP
+	stamina = ?, max_stamina = ?, stamina_updated_at = ?, daily_streak = ?, last_daily_at = ?,
+	tower_floor = ?, updated_at = CURRENT_TIMESTAMP
 WHERE user_id = ?`
 
 	res, err := s.db.ExecContext(ctx, query,
 		p.Name, p.Class, p.Level, p.Exp, p.Gold,
 		p.HP, p.MaxHP, p.MP, p.MaxMP, p.ATK, p.DEF, p.CritRate,
-		p.Stamina, p.MaxStamina, p.DailyStreak, p.LastDailyAt,
-		p.UserID,
+		p.Stamina, p.MaxStamina, p.StaminaUpdatedAt, p.DailyStreak, p.LastDailyAt,
+		p.TowerFloor, p.UserID,
 	)
 	if err != nil {
 		return fmt.Errorf("update player %q: %w", p.UserID, err)

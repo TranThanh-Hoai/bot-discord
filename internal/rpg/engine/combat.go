@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	maxBattleLogLines = 6
+	maxBattleLogLines = 7
 	fleeSuccessChance = 0.70
 	critMultiplier    = 1.50
 	magicalDefFactor  = 0.65
@@ -22,6 +22,10 @@ var (
 	ErrBattleFinished = errors.New("battle is already finished")
 	// ErrInsufficientMP is returned when the player lacks MP to cast their skill.
 	ErrInsufficientMP = errors.New("not enough MP for skill")
+	// ErrSkillOnCooldown is returned when attempting to cast a skill still on cooldown.
+	ErrSkillOnCooldown = errors.New("skill is on cooldown")
+	// ErrSkillLocked is returned when attempting to cast an unknown or locked skill.
+	ErrSkillLocked = errors.New("skill is locked or unknown")
 	// ErrInvalidConsumable is returned when an item cannot be used to heal in battle.
 	ErrInvalidConsumable = errors.New("item is not a healing consumable")
 )
@@ -54,19 +58,23 @@ const (
 
 // BattleState holds all mutable state for an active PvE battle session.
 type BattleState struct {
-	PlayerUserID string
-	PlayerName   string
-	PlayerClass  model.ClassID
-	PlayerLevel  int
-	PlayerHP     int
-	PlayerMaxHP  int
-	PlayerMP     int
-	PlayerMaxMP  int
-	PlayerATK    int
-	PlayerDEF    int
-	PlayerCrit   float64
-	PlayerDmgTyp model.DamageType
-	Skill        model.ClassSkill
+	PlayerUserID    string
+	PlayerName      string
+	PlayerClass     model.ClassID
+	PlayerLevel     int
+	PlayerHP        int
+	PlayerMaxHP     int
+	PlayerMP        int
+	PlayerMaxMP     int
+	PlayerATK       int
+	PlayerDEF       int
+	PlayerCrit      float64
+	PlayerDmgTyp    model.DamageType
+	PlayerShield    int
+	PlayerLifesteal float64
+	PlayerEffects   []model.ActiveEffect
+	Skill           model.ClassSkill
+	SkillCooldowns  map[string]int
 
 	MonsterID         string
 	MonsterName       string
@@ -79,20 +87,24 @@ type BattleState struct {
 	MonsterDEF        int
 	MonsterCrit       float64
 	MonsterDamageType model.DamageType
+	MonsterEffects    []model.ActiveEffect
 	MonsterExpReward  int64
 	MonsterGoldMin    int64
 	MonsterGoldMax    int64
 	MonsterDrops      []model.LootDrop
 
-	Turn   int
-	Log    []string
-	Status BattleStatus
+	FloorBonus int
+	Turn       int
+	Log        []string
+	Status     BattleStatus
 }
 
 // DroppedItem represents an item looted upon winning a battle.
 type DroppedItem struct {
-	Item     model.ItemDef
-	Quantity int
+	Item         model.ItemDef
+	Quantity     int
+	Rarity       model.Rarity
+	MetadataJSON string
 }
 
 // VictoryReward summarizes EXP, gold, and item drops awarded after victory.
@@ -134,13 +146,16 @@ func NewBattle(p *storage.Player, stats model.EffectiveStats, rng RNG) *BattleSt
 	if rng == nil {
 		rng = DefaultRNG()
 	}
+	m, mLevel := SpawnMonster(p.Level, rng)
+	return NewBattleWithMonster(p, stats, m, mLevel)
+}
 
+// NewBattleWithMonster creates a BattleState against a specific monster template (used by /dungeon).
+func NewBattleWithMonster(p *storage.Player, stats model.EffectiveStats, m model.MonsterDef, mLevel int) *BattleState {
 	classDef, ok := model.GetClass(model.ClassID(p.Class))
 	if !ok {
 		classDef, _ = model.GetClass(model.ClassWarrior)
 	}
-
-	m, mLevel := SpawnMonster(p.Level, rng)
 
 	hp := p.HP
 	if hp <= 0 {
@@ -171,6 +186,7 @@ func NewBattle(p *storage.Player, stats model.EffectiveStats, rng RNG) *BattleSt
 		PlayerCrit:        stats.CritRate,
 		PlayerDmgTyp:      classDef.DamageType,
 		Skill:             classDef.StarterSkill,
+		SkillCooldowns:    make(map[string]int),
 		MonsterID:         m.ID,
 		MonsterName:       m.Name,
 		MonsterEmoji:      m.Emoji,
@@ -191,6 +207,11 @@ func NewBattle(p *storage.Player, stats model.EffectiveStats, rng RNG) *BattleSt
 	}
 	b.appendLog(fmt.Sprintf("%s **%s (Lv.%d)** xuất hiện tại *%s*!", m.Emoji, m.Name, mLevel, m.Zone))
 	return b
+}
+
+// UnlockedSkills returns the class skills currently unlocked by the player in this battle.
+func (b *BattleState) UnlockedSkills() []model.ClassSkill {
+	return model.UnlockedSkills(b.PlayerClass, b.PlayerLevel)
 }
 
 // CalculateDamage computes physical or magical damage with defense mitigation, variance, and critical hits.
@@ -237,7 +258,7 @@ func CalculateDamage(
 	return damage, isCrit
 }
 
-// PlayerAttack executes a basic attack turn followed by a monster counter-attack if it survives.
+// PlayerAttack executes a basic attack turn followed by status ticks & monster counter-attack.
 func (b *BattleState) PlayerAttack(rng RNG) error {
 	if b.Status != BattleOngoing {
 		return ErrBattleFinished
@@ -249,66 +270,89 @@ func (b *BattleState) PlayerAttack(rng RNG) error {
 	dmg, crit := CalculateDamage(b.PlayerATK, b.MonsterDEF, 1.0, b.PlayerDmgTyp, 0, b.PlayerCrit, rng)
 	b.MonsterHP = max(0, b.MonsterHP-dmg)
 
+	msg := fmt.Sprintf("⚔️ **%s** tấn công gây **%d** sát thương.", b.PlayerName, dmg)
 	if crit {
-		b.appendLog(fmt.Sprintf("💥 **%s** đánh chí mạng gây **%d** sát thương!", b.PlayerName, dmg))
-	} else {
-		b.appendLog(fmt.Sprintf("⚔️ **%s** tấn công gây **%d** sát thương.", b.PlayerName, dmg))
+		msg = fmt.Sprintf("💥 **%s** đánh chí mạng gây **%d** sát thương!", b.PlayerName, dmg)
 	}
-
-	if b.MonsterHP == 0 {
-		b.Status = BattleWon
-		b.appendLog(fmt.Sprintf("🏆 %s **%s** đã bị hạ gục!", b.MonsterEmoji, b.MonsterName))
-		return nil
+	if b.PlayerLifesteal > 0 {
+		heal := b.applyLifesteal(dmg, b.PlayerLifesteal)
+		if heal > 0 {
+			msg += fmt.Sprintf(" (+%d HP hút máu)", heal)
+		}
 	}
+	b.appendLog(msg)
 
-	b.monsterCounterAttack(rng)
-	b.Turn++
+	b.endPlayerTurn(rng)
 	return nil
 }
 
-// PlayerSkill casts the player's class skill if MP is sufficient, followed by a monster counter-attack.
+// PlayerSkill casts the player's primary starter skill if MP is sufficient.
 func (b *BattleState) PlayerSkill(rng RNG) error {
+	return b.PlayerUseSkillByID(b.Skill.ID, rng)
+}
+
+// PlayerUseSkillByID casts any unlocked class skill by ID, handling cooldowns, MP, and status effects.
+func (b *BattleState) PlayerUseSkillByID(skillID string, rng RNG) error {
 	if b.Status != BattleOngoing {
 		return ErrBattleFinished
 	}
-	if b.PlayerMP < b.Skill.MPCost {
+	sk, ok := model.GetSkill(b.PlayerClass, skillID)
+	if !ok || b.PlayerLevel < sk.UnlockLevel {
+		return ErrSkillLocked
+	}
+	if b.SkillCooldowns == nil {
+		b.SkillCooldowns = make(map[string]int)
+	}
+	if b.SkillCooldowns[sk.ID] > 0 {
+		return ErrSkillOnCooldown
+	}
+	if b.PlayerMP < sk.MPCost {
 		return ErrInsufficientMP
 	}
 	if rng == nil {
 		rng = DefaultRNG()
 	}
 
-	b.PlayerMP -= b.Skill.MPCost
-	critRate := min(MaxTotalCritRate, b.PlayerCrit+b.Skill.BonusCritRate)
+	b.PlayerMP -= sk.MPCost
+	if sk.Cooldown > 0 {
+		b.SkillCooldowns[sk.ID] = sk.Cooldown + 1 // decremented at end of this turn
+	}
+
+	critRate := min(MaxTotalCritRate, b.PlayerCrit+sk.BonusCritRate)
 	dmg, crit := CalculateDamage(
 		b.PlayerATK,
 		b.MonsterDEF,
-		b.Skill.Multiplier,
-		b.Skill.DamageType,
-		b.Skill.IgnoreDefRatio,
+		sk.Multiplier,
+		sk.DamageType,
+		sk.IgnoreDefRatio,
 		critRate,
 		rng,
 	)
 	b.MonsterHP = max(0, b.MonsterHP-dmg)
 
+	msg := fmt.Sprintf("✨ **%s** tung **%s** gây **%d** sát thương! (-%d MP)", b.PlayerName, sk.Name, dmg, sk.MPCost)
 	if crit {
-		b.appendLog(fmt.Sprintf("✨💥 **%s** tung **%s** CHÍ MẠNG gây **%d** sát thương! (-%d MP)", b.PlayerName, b.Skill.Name, dmg, b.Skill.MPCost))
-	} else {
-		b.appendLog(fmt.Sprintf("✨ **%s** tung **%s** gây **%d** sát thương! (-%d MP)", b.PlayerName, b.Skill.Name, dmg, b.Skill.MPCost))
+		msg = fmt.Sprintf("✨💥 **%s** tung **%s** CHÍ MẠNG gây **%d** sát thương! (-%d MP)", b.PlayerName, sk.Name, dmg, sk.MPCost)
 	}
 
-	if b.MonsterHP == 0 {
-		b.Status = BattleWon
-		b.appendLog(fmt.Sprintf("🏆 %s **%s** đã bị hạ gục!", b.MonsterEmoji, b.MonsterName))
-		return nil
+	// Lifesteal from skill or passive buff
+	ls := sk.LifestealRatio + b.PlayerLifesteal
+	if ls > 0 {
+		heal := b.applyLifesteal(dmg, ls)
+		if heal > 0 {
+			msg += fmt.Sprintf(" • 🩸 +%d HP", heal)
+		}
 	}
+	b.appendLog(msg)
 
-	b.monsterCounterAttack(rng)
-	b.Turn++
+	// Apply skill status effect
+	b.applySkillEffect(sk, rng)
+
+	b.endPlayerTurn(rng)
 	return nil
 }
 
-// PlayerHeal consumes a healing item in combat, restores HP/MP, and lets the monster counter-attack.
+// PlayerHeal consumes a healing item in combat, restores HP/MP, and advances the turn.
 func (b *BattleState) PlayerHeal(item model.ItemDef, rng RNG) error {
 	if b.Status != BattleOngoing {
 		return ErrBattleFinished
@@ -344,8 +388,7 @@ func (b *BattleState) PlayerHeal(item model.ItemDef, rng RNG) error {
 		b.appendLog(fmt.Sprintf("%s **%s** dùng **%s** (HP/MP đã đầy).", item.Emoji, b.PlayerName, item.Name))
 	}
 
-	b.monsterCounterAttack(rng)
-	b.Turn++
+	b.endPlayerTurn(rng)
 	return nil
 }
 
@@ -365,12 +408,11 @@ func (b *BattleState) PlayerFlee(rng RNG) error {
 	}
 
 	b.appendLog(fmt.Sprintf("🏃 **%s** chạy trốn thất bại!", b.PlayerName))
-	b.monsterCounterAttack(rng)
-	b.Turn++
+	b.endPlayerTurn(rng)
 	return nil
 }
 
-// RollVictoryRewards rolls gold and item drops for a won battle.
+// RollVictoryRewards rolls gold and item drops (with rarity & substats for gear) for a won battle.
 func (b *BattleState) RollVictoryRewards(rng RNG) VictoryReward {
 	if rng == nil {
 		rng = DefaultRNG()
@@ -392,9 +434,18 @@ func (b *BattleState) RollVictoryRewards(rng RNG) VictoryReward {
 			if d.MaxQty > d.MinQty {
 				qty += rng.Intn(d.MaxQty - d.MinQty + 1)
 			}
+			rarity := itemDef.Rarity
+			metaJSON := "{}"
+			if itemDef.IsEquipment() {
+				rarity = RollDropRarity(itemDef.Rarity, b.FloorBonus, rng)
+				subs := RollSubstats(rarity, rng)
+				metaJSON = model.ItemMetadata{Substats: subs}.Marshal()
+			}
 			drops = append(drops, DroppedItem{
-				Item:     itemDef,
-				Quantity: qty,
+				Item:         itemDef,
+				Quantity:     qty,
+				Rarity:       rarity,
+				MetadataJSON: metaJSON,
 			})
 		}
 	}
@@ -406,20 +457,138 @@ func (b *BattleState) RollVictoryRewards(rng RNG) VictoryReward {
 	}
 }
 
+func (b *BattleState) applyLifesteal(dmg int, ratio float64) int {
+	if dmg <= 0 || ratio <= 0 {
+		return 0
+	}
+	amount := max(1, int(math.Round(float64(dmg)*ratio)))
+	before := b.PlayerHP
+	b.PlayerHP = min(b.PlayerMaxHP, b.PlayerHP+amount)
+	return b.PlayerHP - before
+}
+
+func (b *BattleState) applySkillEffect(sk model.ClassSkill, rng RNG) {
+	if sk.Effect == model.EffectNone {
+		return
+	}
+
+	// Shield bash grants both shield and chance to stun.
+	if sk.ID == "shield_bash" && sk.EffectPower > 0 {
+		shield := max(1, int(math.Round(float64(b.PlayerMaxHP)*sk.EffectPower)))
+		b.PlayerShield += shield
+		b.appendLog(fmt.Sprintf("🛡️ **%s** tạo khiên hấp thụ **%d** sát thương!", b.PlayerName, shield))
+	}
+
+	if sk.Effect == model.EffectShield {
+		shield := max(1, int(math.Round(float64(b.PlayerMaxHP)*sk.EffectPower)))
+		b.PlayerShield += shield
+		b.appendLog(fmt.Sprintf("🛡️ **%s** kích hoạt **Khiên** (+%d hấp thụ)!", b.PlayerName, shield))
+		return
+	}
+
+	if sk.EffectChance > 0 && rng.Float64() < sk.EffectChance {
+		dot := 0
+		if sk.Effect == model.EffectPoison || sk.Effect == model.EffectBurn {
+			dot = max(3, int(math.Round(float64(b.PlayerATK)*sk.EffectPower)))
+		}
+		b.MonsterEffects = upsertEffect(b.MonsterEffects, model.ActiveEffect{
+			Type:   sk.Effect,
+			Turns:  max(1, sk.EffectTurns),
+			Damage: dot,
+		})
+		b.appendLog(fmt.Sprintf("%s **%s** bị **%s** (%d lượt)!", model.StatusEffectEmoji(sk.Effect), b.MonsterName, model.StatusEffectLabel(sk.Effect), max(1, sk.EffectTurns)))
+	}
+}
+
+func (b *BattleState) endPlayerTurn(rng RNG) {
+	if b.MonsterHP == 0 {
+		b.Status = BattleWon
+		b.appendLog(fmt.Sprintf("🏆 %s **%s** đã bị hạ gục!", b.MonsterEmoji, b.MonsterName))
+		return
+	}
+
+	// Tick DoT effects on monster (Poison / Burn).
+	stunned := b.tickMonsterEffects()
+	if b.MonsterHP == 0 {
+		b.Status = BattleWon
+		b.appendLog(fmt.Sprintf("🏆 %s **%s** đã bị hạ gục bởi hiệu ứng trạng thái!", b.MonsterEmoji, b.MonsterName))
+		return
+	}
+
+	if stunned {
+		b.appendLog(fmt.Sprintf("💫 %s **%s** bị Choáng và mất lượt!", b.MonsterEmoji, b.MonsterName))
+	} else {
+		b.monsterCounterAttack(rng)
+	}
+
+	// Decrement skill cooldowns.
+	for id, cd := range b.SkillCooldowns {
+		if cd <= 1 {
+			delete(b.SkillCooldowns, id)
+		} else {
+			b.SkillCooldowns[id] = cd - 1
+		}
+	}
+	b.Turn++
+}
+
+func (b *BattleState) tickMonsterEffects() (stunned bool) {
+	var remaining []model.ActiveEffect
+	for _, ef := range b.MonsterEffects {
+		switch ef.Type {
+		case model.EffectPoison, model.EffectBurn:
+			b.MonsterHP = max(0, b.MonsterHP-ef.Damage)
+			b.appendLog(fmt.Sprintf("%s %s chịu **%d** sát thương %s.", model.StatusEffectEmoji(ef.Type), b.MonsterName, ef.Damage, model.StatusEffectLabel(ef.Type)))
+		case model.EffectStun:
+			stunned = true
+		}
+		ef.Turns--
+		if ef.Turns > 0 {
+			remaining = append(remaining, ef)
+		}
+	}
+	b.MonsterEffects = remaining
+	return stunned
+}
+
 func (b *BattleState) monsterCounterAttack(rng RNG) {
 	dmg, crit := CalculateDamage(b.MonsterATK, b.PlayerDEF, 1.0, b.MonsterDamageType, 0, b.MonsterCrit, rng)
+	absorbed := 0
+	if b.PlayerShield > 0 {
+		absorbed = min(b.PlayerShield, dmg)
+		b.PlayerShield -= absorbed
+		dmg -= absorbed
+	}
 	b.PlayerHP = max(0, b.PlayerHP-dmg)
 
+	msg := fmt.Sprintf("🐾 %s **%s** phản công gây **%d** sát thương.", b.MonsterEmoji, b.MonsterName, dmg)
 	if crit {
-		b.appendLog(fmt.Sprintf("💢 %s **%s** phản công CHÍ MẠNG gây **%d** sát thương!", b.MonsterEmoji, b.MonsterName, dmg))
-	} else {
-		b.appendLog(fmt.Sprintf("🐾 %s **%s** phản công gây **%d** sát thương.", b.MonsterEmoji, b.MonsterName, dmg))
+		msg = fmt.Sprintf("💢 %s **%s** phản công CHÍ MẠNG gây **%d** sát thương!", b.MonsterEmoji, b.MonsterName, dmg)
 	}
+	if absorbed > 0 {
+		msg += fmt.Sprintf(" (🛡️ Khiên chặn %d)", absorbed)
+	}
+	b.appendLog(msg)
 
 	if b.PlayerHP == 0 {
 		b.Status = BattleLost
 		b.appendLog(fmt.Sprintf("💀 **%s** đã gục ngã...", b.PlayerName))
 	}
+}
+
+func upsertEffect(effects []model.ActiveEffect, next model.ActiveEffect) []model.ActiveEffect {
+	for i := range effects {
+		if effects[i].Type == next.Type {
+			if next.Turns > effects[i].Turns {
+				effects[i].Turns = next.Turns
+			}
+			if next.Damage > effects[i].Damage {
+				effects[i].Damage = next.Damage
+			}
+			return effects
+		}
+	}
+	return append(effects, next)
 }
 
 func (b *BattleState) appendLog(entry string) {

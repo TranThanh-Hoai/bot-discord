@@ -51,7 +51,7 @@ func NewRPGHandler(
 	}
 }
 
-// Commands returns all Phase 2 RPG slash commands for registration in Registry.
+// Commands returns all RPG slash commands for registration in Registry.
 func (h *RPGHandler) Commands() []Command {
 	return []Command{
 		h.cmdStart(),
@@ -60,6 +60,9 @@ func (h *RPGHandler) Commands() []Command {
 		h.cmdInventory(),
 		h.cmdShop(),
 		h.cmdDaily(),
+		h.cmdUpgrade(),
+		h.cmdDungeon(),
+		h.cmdQuest(),
 	}
 }
 
@@ -73,6 +76,9 @@ func (h *RPGHandler) RegisterInteractions(router *interactions.Router) {
 	router.HandleComponentPrefix("rpg:battle:", h.handleBattleAction)
 	router.HandleComponentPrefix("rpg:inv:", h.handleInventoryInteraction)
 	router.HandleComponentPrefix("rpg:shop:", h.handleShopInteraction)
+	router.HandleComponentPrefix("rpg:upgrade:", h.handleUpgradeInteraction)
+	router.HandleComponentPrefix("rpg:dungeon:", h.handleDungeonInteraction)
+	router.HandleComponentPrefix("rpg:quest:", h.handleQuestInteraction)
 }
 
 func interactionUser(i *discordgo.InteractionCreate) *discordgo.User {

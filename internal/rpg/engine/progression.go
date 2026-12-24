@@ -33,22 +33,24 @@ func NewPlayer(userID, name string, classID model.ClassID) (*storage.Player, err
 		return nil, fmt.Errorf("unknown class %q", classID)
 	}
 
+	now := time.Now().UTC()
 	return &storage.Player{
-		UserID:     userID,
-		Name:       name,
-		Class:      string(classDef.ID),
-		Level:      1,
-		Exp:        0,
-		Gold:       StartingGold,
-		HP:         classDef.BaseHP,
-		MaxHP:      classDef.BaseHP,
-		MP:         classDef.BaseMP,
-		MaxMP:      classDef.BaseMP,
-		ATK:        classDef.BaseATK,
-		DEF:        classDef.BaseDEF,
-		CritRate:   classDef.BaseCritRate,
-		Stamina:    DefaultMaxStamina,
-		MaxStamina: DefaultMaxStamina,
+		UserID:           userID,
+		Name:             name,
+		Class:            string(classDef.ID),
+		Level:            1,
+		Exp:              0,
+		Gold:             StartingGold,
+		HP:               classDef.BaseHP,
+		MaxHP:            classDef.BaseHP,
+		MP:               classDef.BaseMP,
+		MaxMP:            classDef.BaseMP,
+		ATK:              classDef.BaseATK,
+		DEF:              classDef.BaseDEF,
+		CritRate:         classDef.BaseCritRate,
+		Stamina:          DefaultMaxStamina,
+		MaxStamina:       DefaultMaxStamina,
+		StaminaUpdatedAt: &now,
 	}, nil
 }
 
@@ -123,11 +125,12 @@ func ComputeEffectiveStats(p *storage.Player, equipped []storage.InventoryItem) 
 		if !ok {
 			continue
 		}
-		stats.BonusHP += itemDef.BonusHP
-		stats.BonusMP += itemDef.BonusMP
-		stats.BonusATK += itemDef.BonusATK
-		stats.BonusDEF += itemDef.BonusDEF
-		stats.BonusCrit += itemDef.BonusCrit
+		bonus := ComputeItemBonus(itemDef, inv)
+		stats.BonusHP += bonus.HP
+		stats.BonusMP += bonus.MP
+		stats.BonusATK += bonus.ATK
+		stats.BonusDEF += bonus.DEF
+		stats.BonusCrit += bonus.Crit
 	}
 
 	stats.MaxHP += stats.BonusHP

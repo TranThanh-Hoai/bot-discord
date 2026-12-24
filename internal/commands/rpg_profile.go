@@ -73,6 +73,9 @@ func (h *RPGHandler) loadProfile(
 	if err != nil {
 		return nil, model.EffectiveStats{}, nil, err
 	}
+	if regen := engine.RegenerateStamina(player, h.now()); regen > 0 {
+		_ = h.store.UpdatePlayer(ctx, player)
+	}
 	equipped, err := h.store.GetEquippedItems(ctx, userID)
 	if err != nil {
 		return nil, model.EffectiveStats{}, nil, err

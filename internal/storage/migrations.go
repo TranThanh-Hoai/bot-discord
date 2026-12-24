@@ -58,6 +58,30 @@ CREATE TABLE IF NOT EXISTS player_cooldowns (
 );
 `,
 	},
+	{
+		version: 2,
+		name:    "rpg_phase3_progression",
+		sql: `
+ALTER TABLE players ADD COLUMN tower_floor INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE players ADD COLUMN stamina_updated_at DATETIME;
+
+UPDATE players SET stamina_updated_at = CURRENT_TIMESTAMP WHERE stamina_updated_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS player_quests (
+	user_id TEXT NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+	quest_id TEXT NOT NULL,
+	period TEXT NOT NULL,
+	period_key TEXT NOT NULL,
+	progress INTEGER NOT NULL DEFAULT 0,
+	target INTEGER NOT NULL,
+	claimed INTEGER NOT NULL DEFAULT 0,
+	updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	PRIMARY KEY (user_id, quest_id, period_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_player_quests_user_period ON player_quests(user_id, period_key);
+`,
+	},
 }
 
 func (s *Store) migrate() error {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"bot-discord/internal/interactions"
 	"bot-discord/internal/rpg/engine"
@@ -107,11 +106,15 @@ func (h *RPGHandler) handleBattleAction(s *discordgo.Session, i *discordgo.Inter
 	}
 	action := parts[2]
 	sessionID := parts[3]
+	selectedSkill := ""
+	if action == "useskill" && len(i.MessageComponentData().Values) > 0 {
+		selectedSkill = i.MessageComponentData().Values[0]
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), rpgRequestTimeout)
 	defer cancel()
 
-	battle, outcomeNote, ended, err := h.processBattleTurn(ctx, user.ID, sessionID, action)
+	battle, outcomeNote, ended, err := h.processBattleTurnWithSkill(ctx, user.ID, sessionID, action, selectedSkill)
 	if err != nil {
 		switch {
 		case errors.Is(err, session.ErrSessionNotFound):
@@ -120,6 +123,8 @@ func (h *RPGHandler) handleBattleAction(s *discordgo.Session, i *discordgo.Inter
 			h.respondEphemeral(s, i, "Đây không phải trận chiến của bạn!")
 		case errors.Is(err, engine.ErrInsufficientMP):
 			h.respondEphemeral(s, i, "💙 Bạn không đủ MP để tung kỹ năng! Hãy đánh thường hoặc dùng bình mana.")
+		case errors.Is(err, engine.ErrSkillOnCooldown):
+			h.respondEphemeral(s, i, "⏳ Kỹ năng đang hồi chiêu! Hãy chọn kỹ năng khác hoặc đánh thường.")
 		case errors.Is(err, errNoHealingPotion):
 			h.respondEphemeral(s, i, "🧪 Bạn không có bình máu nào trong túi đồ! Hãy mua thêm ở `/shop`.")
 		default:
@@ -138,6 +143,16 @@ func (h *RPGHandler) processBattleTurn(
 	userID string,
 	sessionID string,
 	action string,
+) (*engine.BattleState, string, bool, error) {
+	return h.processBattleTurnWithSkill(ctx, userID, sessionID, action, "")
+}
+
+func (h *RPGHandler) processBattleTurnWithSkill(
+	ctx context.Context,
+	userID string,
+	sessionID string,
+	action string,
+	skillID string,
 ) (*engine.BattleState, string, bool, error) {
 	var (
 		snapshot    engine.BattleState
@@ -164,6 +179,10 @@ func (h *RPGHandler) processBattleTurn(
 			}
 		case "skill":
 			if err := battle.PlayerSkill(h.rng); err != nil {
+				return err
+			}
+		case "useskill":
+			if err := battle.PlayerUseSkillByID(skillID, h.rng); err != nil {
 				return err
 			}
 		case "heal":
@@ -248,53 +267,12 @@ func (h *RPGHandler) finalizeBattle(ctx context.Context, battle *engine.BattleSt
 
 	switch battle.Status {
 	case engine.BattleWon:
-		rewards := battle.RollVictoryRewards(h.rng)
-		player.HP = battle.PlayerHP
-		player.MP = battle.PlayerMP
-		player.Gold += rewards.Gold
-
-		levelsGained, err := engine.ApplyExp(player, rewards.Exp)
+		note, err := h.grantBattleVictoryRewards(ctx, battle, 0)
 		if err != nil {
 			return "", err
 		}
-
-		// Restore to full effective HP/MP on level-up.
-		if levelsGained > 0 {
-			equipped, _ := h.store.GetEquippedItems(ctx, player.UserID)
-			newStats := engine.ComputeEffectiveStats(player, equipped)
-			player.HP = newStats.MaxHP
-			player.MP = newStats.MaxMP
-		}
-
-		if err := h.store.UpdatePlayer(ctx, player); err != nil {
-			return "", err
-		}
-
-		var dropParts []string
-		for _, drop := range rewards.Drops {
-			if _, addErr := h.store.AddItem(
-				ctx,
-				player.UserID,
-				drop.Item.ID,
-				drop.Quantity,
-				drop.Item.Stackable,
-				string(drop.Item.Rarity),
-			); addErr != nil {
-				h.log.Warn("battle: failed to grant loot drop", "user_id", player.UserID, "item_id", drop.Item.ID, "error", addErr)
-				continue
-			}
-			dropParts = append(dropParts, fmt.Sprintf("%s **%s** x%d", drop.Item.Emoji, drop.Item.Name, drop.Quantity))
-		}
-
-		var summary []string
-		summary = append(summary, fmt.Sprintf("⭐ **+%d EXP** • 💰 **+%d Vàng**", rewards.Exp, rewards.Gold))
-		if len(dropParts) > 0 {
-			summary = append(summary, fmt.Sprintf("🎒 Nhặt được: %s", strings.Join(dropParts, ", ")))
-		}
-		if levelsGained > 0 {
-			summary = append(summary, fmt.Sprintf("🎉 **LÊN CẤP! Lv.%d** — HP & MP đã hồi đầy!", player.Level))
-		}
-		return strings.Join(summary, "\n"), nil
+		h.recordQuestEvent(ctx, battle.PlayerUserID, model.QuestEventHuntWin, 1)
+		return note, nil
 
 	case engine.BattleLost:
 		goldLoss := min(int64(50), player.Gold/10)

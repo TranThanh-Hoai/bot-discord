@@ -18,18 +18,6 @@ const (
 	DamageMagical  DamageType = "magical"
 )
 
-// ClassSkill describes an active combat skill available to a class.
-type ClassSkill struct {
-	ID             string
-	Name           string
-	Description    string
-	MPCost         int
-	Multiplier     float64
-	DamageType     DamageType
-	BonusCritRate  float64
-	IgnoreDefRatio float64
-}
-
 // ClassDef holds base stats, per-level growth, and starter skill for a class.
 type ClassDef struct {
 	ID           ClassID

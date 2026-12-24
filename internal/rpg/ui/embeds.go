@@ -164,12 +164,13 @@ func ProfileEmbed(p *storage.Player, stats model.EffectiveStats, equipped []stor
 	)
 
 	statLines := fmt.Sprintf(
-		"⚔️ **ATK:** `%d`%s\n🛡️ **DEF:** `%d`%s\n🎯 **CRIT:** `%.1f%%`%s\n💰 **Vàng:** `%d`\n🔥 **Daily Streak:** `%d ngày`",
+		"⚔️ **ATK:** `%d`%s\n🛡️ **DEF:** `%d`%s\n🎯 **CRIT:** `%.1f%%`%s\n💰 **Vàng:** `%d`\n🔥 **Daily Streak:** `%d ngày`\n🏰 **Tháp cao nhất:** `Tầng %d`",
 		stats.ATK, formatBonusInt(stats.BonusATK),
 		stats.DEF, formatBonusInt(stats.BonusDEF),
 		stats.CritRate*100, formatBonusPct(stats.BonusCrit),
 		p.Gold,
 		p.DailyStreak,
+		p.TowerFloor,
 	)
 
 	equipBySlot := map[model.EquipSlot]string{
@@ -182,7 +183,7 @@ func ProfileEmbed(p *storage.Player, stats model.EffectiveStats, equipped []stor
 			continue
 		}
 		if def, exists := model.GetItem(inv.ItemID); exists && def.Slot != model.SlotNone {
-			equipBySlot[def.Slot] = fmt.Sprintf("%s **%s** (%s)", def.Emoji, def.Name, FormatItemSummary(def))
+			equipBySlot[def.Slot] = fmt.Sprintf("%s (%s)", FormatInventoryItemTitle(def, inv), FormatInventoryItemStats(def, inv))
 		}
 	}
 
@@ -230,16 +231,20 @@ func BattleView(
 	}
 
 	monsterField := fmt.Sprintf(
-		"❤️ HP: `%d/%d` `%s`\n⚔️ ATK: `%d` | 🛡️ DEF: `%d`",
+		"❤️ HP: `%d/%d` `%s`\n⚔️ ATK: `%d` | 🛡️ DEF: `%d`%s",
 		b.MonsterHP, b.MonsterMaxHP, ProgressBar(b.MonsterHP, b.MonsterMaxHP, 10),
-		b.MonsterATK, b.MonsterDEF,
+		b.MonsterATK, b.MonsterDEF, formatEffectsLine(b.MonsterEffects),
 	)
 
+	shieldLine := ""
+	if b.PlayerShield > 0 {
+		shieldLine = fmt.Sprintf("\n🛡️ Khiên: `%d`", b.PlayerShield)
+	}
 	playerField := fmt.Sprintf(
-		"❤️ HP: `%d/%d` `%s`\n💙 MP: `%d/%d` `%s`\n⚔️ ATK: `%d` | 🛡️ DEF: `%d`",
+		"❤️ HP: `%d/%d` `%s`\n💙 MP: `%d/%d` `%s`\n⚔️ ATK: `%d` | 🛡️ DEF: `%d`%s",
 		b.PlayerHP, b.PlayerMaxHP, ProgressBar(b.PlayerHP, b.PlayerMaxHP, 10),
 		b.PlayerMP, b.PlayerMaxMP, ProgressBar(b.PlayerMP, b.PlayerMaxMP, 10),
-		b.PlayerATK, b.PlayerDEF,
+		b.PlayerATK, b.PlayerDEF, shieldLine,
 	)
 
 	logText := strings.Join(b.Log, "\n")
@@ -282,41 +287,43 @@ func BattleView(
 		},
 	}
 
-	skillDisabled := disabled || b.PlayerMP < b.Skill.MPCost
-	components := []discordgo.MessageComponent{
-		discordgo.ActionsRow{
-			Components: []discordgo.MessageComponent{
-				discordgo.Button{
-					Label:    "Đánh",
-					Style:    discordgo.PrimaryButton,
-					Emoji:    &discordgo.ComponentEmoji{Name: "⚔️"},
-					CustomID: interactions.BuildCustomID("rpg", "battle", "attack", sessionID),
-					Disabled: disabled,
-				},
-				discordgo.Button{
-					Label:    fmt.Sprintf("%s (%d MP)", b.Skill.Name, b.Skill.MPCost),
-					Style:    discordgo.SuccessButton,
-					Emoji:    &discordgo.ComponentEmoji{Name: "✨"},
-					CustomID: interactions.BuildCustomID("rpg", "battle", "skill", sessionID),
-					Disabled: skillDisabled,
-				},
-				discordgo.Button{
-					Label:    "Hồi máu",
-					Style:    discordgo.SecondaryButton,
-					Emoji:    &discordgo.ComponentEmoji{Name: "🧪"},
-					CustomID: interactions.BuildCustomID("rpg", "battle", "heal", sessionID),
-					Disabled: disabled,
-				},
-				discordgo.Button{
-					Label:    "Chạy",
-					Style:    discordgo.DangerButton,
-					Emoji:    &discordgo.ComponentEmoji{Name: "🏃"},
-					CustomID: interactions.BuildCustomID("rpg", "battle", "flee", sessionID),
-					Disabled: disabled,
-				},
+	skillDisabled := disabled || b.PlayerMP < b.Skill.MPCost || b.SkillCooldowns[b.Skill.ID] > 0
+	var components []discordgo.MessageComponent
+	if skillRow := buildSkillSelectMenu("battle", sessionID, b, disabled); skillRow != nil {
+		components = append(components, *skillRow)
+	}
+	components = append(components, discordgo.ActionsRow{
+		Components: []discordgo.MessageComponent{
+			discordgo.Button{
+				Label:    "Đánh",
+				Style:    discordgo.PrimaryButton,
+				Emoji:    &discordgo.ComponentEmoji{Name: "⚔️"},
+				CustomID: interactions.BuildCustomID("rpg", "battle", "attack", sessionID),
+				Disabled: disabled,
+			},
+			discordgo.Button{
+				Label:    fmt.Sprintf("%s (%d MP)", b.Skill.Name, b.Skill.MPCost),
+				Style:    discordgo.SuccessButton,
+				Emoji:    &discordgo.ComponentEmoji{Name: "✨"},
+				CustomID: interactions.BuildCustomID("rpg", "battle", "skill", sessionID),
+				Disabled: skillDisabled,
+			},
+			discordgo.Button{
+				Label:    "Hồi máu",
+				Style:    discordgo.SecondaryButton,
+				Emoji:    &discordgo.ComponentEmoji{Name: "🧪"},
+				CustomID: interactions.BuildCustomID("rpg", "battle", "heal", sessionID),
+				Disabled: disabled,
+			},
+			discordgo.Button{
+				Label:    "Chạy",
+				Style:    discordgo.DangerButton,
+				Emoji:    &discordgo.ComponentEmoji{Name: "🏃"},
+				CustomID: interactions.BuildCustomID("rpg", "battle", "flee", sessionID),
+				Disabled: disabled,
 			},
 		},
-	}
+	})
 
 	return embed, components
 }
@@ -366,18 +373,21 @@ func InventoryView(
 			}
 
 			lines = append(lines, fmt.Sprintf(
-				"**%d.** %s **%s**%s%s — %s",
-				idx+1, def.Emoji, def.Name, qtyStr, tag, FormatItemSummary(def),
+				"**%d.** %s%s%s — %s",
+				idx+1, FormatInventoryItemTitle(def, inv), qtyStr, tag, FormatInventoryItemStats(def, inv),
 			))
 
 			optLabel := fmt.Sprintf("[%s] %s", actionLabel, def.Name)
+			if inv.UpgradeLevel > 0 {
+				optLabel += fmt.Sprintf(" +%d", inv.UpgradeLevel)
+			}
 			if inv.Quantity > 1 {
 				optLabel = fmt.Sprintf("%s (x%d)", optLabel, inv.Quantity)
 			}
 			options = append(options, discordgo.SelectMenuOption{
 				Label:       truncateRune(optLabel, 95),
 				Value:       fmt.Sprintf("%d", inv.ID),
-				Description: truncateRune(FormatItemSummary(def), 95),
+				Description: truncateRune(FormatInventoryItemStats(def, inv), 95),
 				Emoji:       &discordgo.ComponentEmoji{Name: def.Emoji},
 			})
 		}
@@ -591,6 +601,17 @@ func clamp(v, low, high int) int {
 		return high
 	}
 	return v
+}
+
+func formatEffectsLine(effects []model.ActiveEffect) string {
+	if len(effects) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(effects))
+	for _, ef := range effects {
+		parts = append(parts, fmt.Sprintf("%s%d", model.StatusEffectEmoji(ef.Type), ef.Turns))
+	}
+	return "\n" + strings.Join(parts, " ")
 }
 
 func truncateRune(s string, maxRunes int) string {

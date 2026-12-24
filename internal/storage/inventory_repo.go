@@ -38,11 +38,26 @@ func (s *Store) AddItem(
 	stackable bool,
 	rarity string,
 ) (*InventoryItem, error) {
+	return s.AddItemWithMeta(ctx, userID, itemID, qty, stackable, rarity, "{}")
+}
+
+// AddItemWithMeta adds qty of itemID to a player's inventory with explicit metadata JSON.
+func (s *Store) AddItemWithMeta(
+	ctx context.Context,
+	userID, itemID string,
+	qty int,
+	stackable bool,
+	rarity string,
+	metadataJSON string,
+) (*InventoryItem, error) {
 	if qty <= 0 {
 		return nil, fmt.Errorf("quantity must be positive, got %d", qty)
 	}
 	if rarity == "" {
 		rarity = "common"
+	}
+	if metadataJSON == "" {
+		metadataJSON = "{}"
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -51,7 +66,7 @@ func (s *Store) AddItem(
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	item, err := addItemTx(ctx, tx, userID, itemID, qty, stackable, rarity)
+	item, err := addItemTx(ctx, tx, userID, itemID, qty, stackable, rarity, metadataJSON)
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +84,11 @@ func addItemTx(
 	qty int,
 	stackable bool,
 	rarity string,
+	metadataJSON string,
 ) (*InventoryItem, error) {
+	if metadataJSON == "" {
+		metadataJSON = "{}"
+	}
 	if stackable {
 		var existingID int64
 		var existingQty int
@@ -91,8 +110,8 @@ func addItemTx(
 
 		res, err := tx.ExecContext(
 			ctx,
-			`INSERT INTO inventory_items (user_id, item_id, quantity, equipped, upgrade_level, rarity, metadata_json) VALUES (?, ?, ?, 0, 0, ?, '{}')`,
-			userID, itemID, qty, rarity,
+			`INSERT INTO inventory_items (user_id, item_id, quantity, equipped, upgrade_level, rarity, metadata_json) VALUES (?, ?, ?, 0, 0, ?, ?)`,
+			userID, itemID, qty, rarity, metadataJSON,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("insert stackable item %q: %w", itemID, err)
@@ -108,8 +127,8 @@ func addItemTx(
 	for i := 0; i < qty; i++ {
 		res, err := tx.ExecContext(
 			ctx,
-			`INSERT INTO inventory_items (user_id, item_id, quantity, equipped, upgrade_level, rarity, metadata_json) VALUES (?, ?, 1, 0, 0, ?, '{}')`,
-			userID, itemID, rarity,
+			`INSERT INTO inventory_items (user_id, item_id, quantity, equipped, upgrade_level, rarity, metadata_json) VALUES (?, ?, 1, 0, 0, ?, ?)`,
+			userID, itemID, rarity, metadataJSON,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("insert non-stackable item %q: %w", itemID, err)
@@ -371,7 +390,7 @@ func (s *Store) BuyItem(
 		return 0, fmt.Errorf("deduct player gold: %w", err)
 	}
 
-	if _, err := addItemTx(ctx, tx, userID, itemID, qty, stackable, rarity); err != nil {
+	if _, err := addItemTx(ctx, tx, userID, itemID, qty, stackable, rarity, "{}"); err != nil {
 		return 0, err
 	}
 
@@ -379,6 +398,109 @@ func (s *Store) BuyItem(
 		return 0, fmt.Errorf("commit buy tx: %w", err)
 	}
 	return newGold, nil
+}
+
+// UpgradeItemTx atomically consumes gold, upgrade material, optional protection scroll, and sets newUpgradeLevel.
+func (s *Store) UpgradeItemTx(
+	ctx context.Context,
+	userID string,
+	inventoryID int64,
+	goldCost int64,
+	materialItemID string,
+	materialQty int,
+	protectionItemID string,
+	useProtection bool,
+	newUpgradeLevel int,
+) (remainingGold int64, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("begin upgrade tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var currentGold int64
+	err = tx.QueryRowContext(ctx, `SELECT gold FROM players WHERE user_id = ?`, userID).Scan(&currentGold)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	if err != nil {
+		return 0, fmt.Errorf("query player gold: %w", err)
+	}
+	if currentGold < goldCost {
+		return currentGold, ErrInsufficientGold
+	}
+
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM inventory_items WHERE id = ? AND user_id = ?`, inventoryID, userID).Scan(&exists); err != nil {
+		return 0, fmt.Errorf("verify upgrade target: %w", err)
+	}
+	if exists == 0 {
+		return 0, ErrNotFound
+	}
+
+	if materialQty > 0 && materialItemID != "" {
+		if err := consumeItemTx(ctx, tx, userID, materialItemID, materialQty); err != nil {
+			return currentGold, err
+		}
+	}
+	if useProtection && protectionItemID != "" {
+		if err := consumeItemTx(ctx, tx, userID, protectionItemID, 1); err != nil {
+			return currentGold, err
+		}
+	}
+
+	remainingGold = currentGold - goldCost
+	if _, err := tx.ExecContext(ctx, `UPDATE players SET gold = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`, remainingGold, userID); err != nil {
+		return 0, fmt.Errorf("deduct upgrade gold: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE inventory_items SET upgrade_level = ? WHERE id = ? AND user_id = ?`, newUpgradeLevel, inventoryID, userID); err != nil {
+		return 0, fmt.Errorf("update item upgrade level: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit upgrade tx: %w", err)
+	}
+	return remainingGold, nil
+}
+
+func consumeItemTx(ctx context.Context, tx *sql.Tx, userID, itemID string, qty int) error {
+	var rowID int64
+	var currentQty int
+	err := tx.QueryRowContext(
+		ctx,
+		`SELECT id, quantity FROM inventory_items WHERE user_id = ? AND item_id = ? AND equipped = 0 AND quantity >= ? ORDER BY id ASC LIMIT 1`,
+		userID, itemID, qty,
+	).Scan(&rowID, &currentQty)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrInsufficientQuantity
+	}
+	if err != nil {
+		return fmt.Errorf("find item %q in tx: %w", itemID, err)
+	}
+	if currentQty == qty {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM inventory_items WHERE id = ?`, rowID); err != nil {
+			return fmt.Errorf("delete item %d in tx: %w", rowID, err)
+		}
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE inventory_items SET quantity = quantity - ? WHERE id = ?`, qty, rowID); err != nil {
+		return fmt.Errorf("decrement item %d in tx: %w", rowID, err)
+	}
+	return nil
+}
+
+// CountItemQuantity returns the total unequipped quantity of itemID owned by userID.
+func (s *Store) CountItemQuantity(ctx context.Context, userID, itemID string) (int, error) {
+	var total sql.NullInt64
+	err := s.db.QueryRowContext(
+		ctx,
+		`SELECT COALESCE(SUM(quantity), 0) FROM inventory_items WHERE user_id = ? AND item_id = ? AND equipped = 0`,
+		userID, itemID,
+	).Scan(&total)
+	if err != nil {
+		return 0, fmt.Errorf("count item %q: %w", itemID, err)
+	}
+	return int(total.Int64), nil
 }
 
 func scanInventoryItem(row *sql.Row) (*InventoryItem, error) {

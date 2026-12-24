@@ -129,5 +129,6 @@ func (h *RPGHandler) buyShopItem(ctx context.Context, userID, itemID string) (st
 		return "", fmt.Errorf("❌ Mua vật phẩm thất bại: %w", err)
 	}
 
+	h.recordQuestEvent(ctx, userID, model.QuestEventShopBuy, 1)
 	return fmt.Sprintf("✅ Đã mua %s **%s** với giá **%d Vàng**! Số dư còn lại: **%d Vàng**.", item.Emoji, item.Name, item.BuyPrice, newGold), nil
 }
