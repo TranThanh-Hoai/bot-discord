@@ -17,6 +17,7 @@ type Config struct {
 	GuildID           string
 	AppEnv            string
 	LogLevel          string
+	RPGDBPath         string
 	JobChannelID      string
 	JobDailyTimes     []string
 	JobPythonBin      string
@@ -50,6 +51,7 @@ func Load() (*Config, error) {
 		GuildID:           os.Getenv("DISCORD_GUILD_ID"),
 		AppEnv:            getEnvOrDefault("APP_ENV", "development"),
 		LogLevel:          getEnvOrDefault("LOG_LEVEL", "info"),
+		RPGDBPath:         getEnvOrDefault("RPG_DB_PATH", "data/rpg.db"),
 		JobChannelID:      strings.TrimSpace(os.Getenv("DISCORD_JOB_CHANNEL_ID")),
 		JobDailyTimes:     dailyTimes,
 		JobPythonBin:      pythonBin,
