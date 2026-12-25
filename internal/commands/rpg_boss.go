@@ -53,7 +53,7 @@ func (h *RPGHandler) cmdBoss() Command {
 				boss := h.worldBoss
 				h.socialMu.RUnlock()
 				if boss == nil || !boss.Snapshot().Active {
-					h.respondEphemeral(s, i, "Hiện không có World Boss nào đang hoạt động. Dùng `/boss spawn` để triệu hồi!")
+					h.respondEphemeral(s, i, h.worldBossStatusMessage(h.now().UTC()))
 					return
 				}
 				embed, comps := ui.WorldBossView(boss.Snapshot(), boss.TopContributors(), "")
@@ -76,6 +76,20 @@ func (h *RPGHandler) spawnGlobalWorldBoss() (*engine.WorldBossState, bool) {
 	return h.worldBoss, true
 }
 
+// worldBossStatusMessage builds the status text shown when no World Boss is currently active.
+func (h *RPGHandler) worldBossStatusMessage(now time.Time) string {
+	h.socialMu.RLock()
+	nextAt := h.nextWorldBossAt
+	h.socialMu.RUnlock()
+	if !nextAt.IsZero() && nextAt.After(now) {
+		return fmt.Sprintf(
+			"Hiện không có World Boss nào đang hoạt động.\n⏳ Đợt World Boss tiếp theo dự kiến xuất hiện sau **%s**!",
+			formatRemainingDuration(nextAt.Sub(now)),
+		)
+	}
+	return "Hiện không có World Boss nào đang hoạt động. World Boss sẽ tự động xuất hiện theo lịch của server!"
+}
+
 // StartWorldBossScheduler periodically spawns a World Boss in channelID if configured.
 func (h *RPGHandler) StartWorldBossScheduler(ctx context.Context, s *discordgo.Session, channelID string, intervalMinutes int) {
 	if channelID == "" {
@@ -84,14 +98,23 @@ func (h *RPGHandler) StartWorldBossScheduler(ctx context.Context, s *discordgo.S
 	if intervalMinutes <= 0 {
 		intervalMinutes = 180
 	}
+	interval := time.Duration(intervalMinutes) * time.Minute
+	h.socialMu.Lock()
+	h.nextWorldBossAt = h.now().UTC().Add(interval)
+	h.socialMu.Unlock()
+
 	go func() {
-		ticker := time.NewTicker(time.Duration(intervalMinutes) * time.Minute)
+		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				h.socialMu.Lock()
+				h.nextWorldBossAt = h.now().UTC().Add(interval)
+				h.socialMu.Unlock()
+
 				boss, spawned := h.spawnGlobalWorldBoss()
 				if !spawned {
 					continue

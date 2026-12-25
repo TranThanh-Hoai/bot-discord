@@ -45,11 +45,14 @@ internal/
     router.go                 # Router cho Button/SelectMenu/Modal (exact & longest-prefix match)
   storage/
     sqlite.go                 # Kết nối SQLite (WAL, FK ON, busy_timeout, MaxOpenConns=1)
-    migrations.go             # Versioned SQL migrations (v1 base, v2 phase3, v3 phase4)
+    migrations.go             # Versioned SQL migrations (v1 base, v2 phase3, v3 phase4, v4 phase5)
     player_repo.go            # Model Player & CRUD cơ bản (players table)
-    inventory_repo.go         # Inventory CRUD, equip/unequip theo slot, BuyItem & UpgradeItemTx
+    inventory_repo.go         # Inventory CRUD, equip/unequip theo slot, BuyItem, Upgrade/Craft/Reforge/Sell/Salvage
     quest_repo.go             # Quest progress tracking & atomic reward claim
     social_repo.go            # Duel results, atomic trade swap, leaderboard & Guild CRUD
+    market_repo.go            # Sàn giao dịch bất đồng bộ (list/qty, filter/sort, buy thuế 5%, cancel, auto-expire refund)
+    endgame_repo.go           # Subclass advancement, Achievements/Titles & Companion Pets CRUD
+    cooldown_repo.go          # Persistent cooldowns (player_cooldowns table — Guild Raid...)
   rpg/
     model/                    # Catalog Classes, Items, Monsters & EffectiveStats
     engine/                   # Công thức EXP, EffectiveStats, Daily streak, Combat turn engine
@@ -73,7 +76,7 @@ pkg/logger/logger.go          # Structured logger (slog)
 - **Database (SQLite):**
   - Đường dẫn cấu hình qua `RPG_DB_PATH` (mặc định `data/rpg.db`). Test dùng `:memory:`.
   - Schema thay đổi **chỉ** thông qua thêm migration mới tăng dần `version` trong `internal/storage/migrations.go`.
-  - Bảng hiện có (v1): `players`, `inventory_items`, `player_cooldowns`.
+  - Bảng hiện có (v1 → v4): `players`, `inventory_items`, `player_cooldowns`, `player_quests`, `guilds`, `guild_members`, `market_listings`, `player_achievements`, `player_pets`.
 - **Coding Style:**
   - Idiomatic Go, inject dependencies qua constructor (không dùng global state).
   - Mọi package trong `internal/` phải đi kèm `*_test.go`.

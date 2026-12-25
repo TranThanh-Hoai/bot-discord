@@ -10,6 +10,7 @@ import (
 	"bot-discord/internal/interactions"
 	"bot-discord/internal/rpg/cooldown"
 	"bot-discord/internal/rpg/engine"
+	"bot-discord/internal/rpg/model"
 	"bot-discord/internal/rpg/session"
 	"bot-discord/internal/storage"
 	"github.com/bwmarrin/discordgo"
@@ -32,11 +33,12 @@ type RPGHandler struct {
 	log         *slog.Logger
 	rng         engine.RNG
 	now         func() time.Time
-	socialMu    sync.RWMutex
-	duels       map[string]*engine.DuelState
-	trades      map[string]*engine.TradeState
-	worldBoss   *engine.WorldBossState
-	guildBosses map[int64]*engine.WorldBossState
+	socialMu        sync.RWMutex
+	duels           map[string]*engine.DuelState
+	trades          map[string]*engine.TradeState
+	worldBoss       *engine.WorldBossState
+	nextWorldBossAt time.Time
+	guildBosses     map[int64]*engine.WorldBossState
 }
 
 // NewRPGHandler constructs a new RPGHandler with injected dependencies.
@@ -48,6 +50,12 @@ func NewRPGHandler(
 ) *RPGHandler {
 	if log == nil {
 		log = slog.Default()
+	}
+	if store != nil {
+		store.SetStackableChecker(func(itemID string) bool {
+			def, ok := model.GetItem(itemID)
+			return ok && def.Stackable
+		})
 	}
 	return &RPGHandler{
 		store:       store,
@@ -110,8 +118,6 @@ func (h *RPGHandler) StartSocialCleanupLoop(ctx context.Context, interval time.D
 
 func (h *RPGHandler) cleanupExpiredSocial(now time.Time) {
 	h.socialMu.Lock()
-	defer h.socialMu.Unlock()
-
 	for id, d := range h.duels {
 		if d.IsExpired(now, socialSessionTTL) {
 			delete(h.duels, id)
@@ -126,6 +132,20 @@ func (h *RPGHandler) cleanupExpiredSocial(now time.Time) {
 		snap := b.Snapshot()
 		if !snap.Active || now.UTC().After(snap.ExpiresAt) {
 			delete(h.guildBosses, gid)
+		}
+	}
+	h.socialMu.Unlock()
+
+	if h.store != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if refunded, err := h.store.ExpireMarketListingsTx(ctx, now); err != nil {
+			h.log.Error("market expiry cleanup failed", "error", err)
+		} else if refunded > 0 {
+			h.log.Info("refunded expired market listings", "count", refunded)
+		}
+		if _, err := h.store.CleanupExpiredCooldowns(ctx, now); err != nil {
+			h.log.Error("persistent cooldown cleanup failed", "error", err)
 		}
 	}
 }

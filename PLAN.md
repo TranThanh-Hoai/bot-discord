@@ -120,3 +120,18 @@ Tài liệu này mô tả lộ trình phát triển tổng thể cho Discord RPG
 - [x] `/pet`: Sưu tầm, chọn 1 Pet đồng hành (`wolf_pup`, `fire_sprite`, `mini_golem`, `shadow_cat`), tự lên cấp khi thắng trận và cộng chỉ số thụ động vào `EffectiveStats`.
 
 **Definition of Done:** Toàn bộ tính năng Phase 5 có unit/integration test xanh và build thành công.
+
+---
+
+## Giai đoạn 5.5 — Vá Lỗ Hổng Endgame, Hoàn Thiện Market & Merge `main`
+**Mục tiêu:** Đóng các lỗ hổng cân bằng còn lại, nâng cấp UX cho `/market` và `/boss`, đồng bộ tài liệu và hợp nhất về `main`.
+
+- [x] **Persistent Cooldown & Chặn farm `/guild raid`:** Tận dụng bảng `player_cooldowns` (`cooldown_repo.go`) áp dụng cooldown 60 phút theo Guild khi triệu hồi Guild Raid mới (không bị reset khi restart bot; raid đang diễn ra vẫn cho thành viên cùng tham gia).
+- [x] **Hoàn thiện `/market`:**
+  - Tự động quét và hoàn trả vật phẩm cho các đơn treo quá hạn (`ExpireMarketListingsTx` trong cleanup loop và khi duyệt sàn), giữ nguyên `upgrade_level`/`rarity`/`metadata_json` và gộp stack gọn gàng cho vật phẩm xếp chồng.
+  - Hỗ trợ nhập `quantity` khi treo bán vật phẩm xếp chồng (`/market list price quantity`).
+  - Bổ sung lọc `rarity`, tìm kiếm `search`, sắp xếp `sort` (`newest` / `price_asc` / `price_desc`) và Select Menu **mua nhanh** ngay trên `/market browse`.
+- [x] **Sửa UX `/boss status`:** Bỏ gợi ý `/boss spawn` đã khóa, hiển thị đếm ngược tới đợt World Boss tiếp theo theo lịch scheduler.
+- [x] Đồng bộ `AGENT.md`, `README.md`, `PLAN.md`, `PROCESS.md`, bổ sung bộ test `rpg_phase55_test.go` và merge `feat/rpg-phase-5` → `main`.
+
+**Definition of Done:** `go test ./...` và `go build ./cmd/bot` xanh 100%, đã merge về `main`.

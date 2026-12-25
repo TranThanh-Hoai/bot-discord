@@ -14,7 +14,11 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-const guildCreateCost int64 = 200
+const (
+	guildCreateCost   int64 = 200
+	guildRaidCooldown       = 60 * time.Minute
+	guildRaidTTL            = 20 * time.Minute
+)
 
 func (h *RPGHandler) cmdGuild() Command {
 	return Command{
@@ -227,13 +231,19 @@ func (h *RPGHandler) cmdGuild() Command {
 					h.respondEphemeral(s, i, "Bạn cần gia nhập một Guild để đi Phụ Bản Tổ Đội!")
 					return
 				}
-				h.socialMu.Lock()
-				boss := h.guildBosses[g.ID]
-				if boss == nil || !boss.Snapshot().Active {
-					boss = engine.NewWorldBoss(g.ID, g.Level, 20*time.Minute, h.rng)
-					h.guildBosses[g.ID] = boss
+				if err != nil {
+					h.respondEphemeral(s, i, "Không thể tải thông tin Guild.")
+					return
 				}
-				h.socialMu.Unlock()
+				boss, _, remaining, err := h.startOrGetGuildRaid(ctx, g.ID, g.Level)
+				if err != nil {
+					h.respondEphemeral(s, i, "Không thể khởi tạo Phụ Bản Tổ Đội.")
+					return
+				}
+				if remaining > 0 {
+					h.respondEphemeral(s, i, fmt.Sprintf("⏳ Guild **%s** vừa mở Phụ Bản Tổ Đội gần đây! Chờ **%s** nữa để triệu hồi Boss tiếp theo.", g.Name, formatRemainingDuration(remaining)))
+					return
+				}
 				embed, comps := ui.WorldBossView(boss.Snapshot(), boss.TopContributors(), fmt.Sprintf("Phụ bản tổ đội của Guild **%s**!", g.Name))
 				h.respondEmbed(s, i, embed, comps)
 
@@ -314,6 +324,50 @@ func (h *RPGHandler) cmdGuild() Command {
 			}
 		},
 	}
+}
+
+func (h *RPGHandler) startOrGetGuildRaid(
+	ctx context.Context,
+	guildID int64,
+	guildLevel int,
+) (boss *engine.WorldBossState, created bool, remaining time.Duration, err error) {
+	now := h.now().UTC()
+
+	h.socialMu.RLock()
+	existing := h.guildBosses[guildID]
+	h.socialMu.RUnlock()
+	if existing != nil {
+		snap := existing.Snapshot()
+		if snap.Active && now.Before(snap.ExpiresAt) {
+			return existing, false, 0, nil
+		}
+	}
+
+	cdKey := fmt.Sprintf("guild:%d", guildID)
+	rem, acquired, err := h.store.TryAcquireCooldown(ctx, cdKey, "guild_raid", guildRaidCooldown, now)
+	if err != nil {
+		return nil, false, 0, err
+	}
+	if !acquired {
+		// Another member may have just spawned an active raid concurrently.
+		h.socialMu.RLock()
+		existing = h.guildBosses[guildID]
+		h.socialMu.RUnlock()
+		if existing != nil {
+			snap := existing.Snapshot()
+			if snap.Active && now.Before(snap.ExpiresAt) {
+				return existing, false, 0, nil
+			}
+		}
+		return nil, false, rem, nil
+	}
+
+	newBoss := engine.NewWorldBoss(guildID, guildLevel, guildRaidTTL, h.rng)
+	newBoss.ExpiresAt = now.Add(guildRaidTTL)
+	h.socialMu.Lock()
+	h.guildBosses[guildID] = newBoss
+	h.socialMu.Unlock()
+	return newBoss, true, 0, nil
 }
 
 func (h *RPGHandler) handleGuildBossInteraction(s *discordgo.Session, i *discordgo.InteractionCreate) {
