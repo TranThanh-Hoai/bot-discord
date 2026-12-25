@@ -297,6 +297,14 @@ func (h *RPGHandler) finalizeBattle(ctx context.Context, battle *engine.BattleSt
 			return "", err
 		}
 		h.recordQuestEvent(ctx, battle.PlayerUserID, model.QuestEventHuntWin, 1)
+		h.recordAchievementEvent(ctx, battle.PlayerUserID, model.AchEventHuntWin, 1, false)
+		if refreshed, rErr := h.store.GetPlayer(ctx, battle.PlayerUserID); rErr == nil {
+			h.recordAchievementEvent(ctx, battle.PlayerUserID, model.AchEventLevel, refreshed.Level, true)
+			h.recordAchievementEvent(ctx, battle.PlayerUserID, model.AchEventGold, int(refreshed.Gold), true)
+		}
+		if lvls, pErr := h.store.AddActivePetExp(ctx, battle.PlayerUserID, max(int64(15), battle.MonsterExpReward/3), model.MaxPetLevel, model.PetExpToNextLevel); pErr == nil && lvls > 0 {
+			note += fmt.Sprintf("\n🐾 **Pet đồng hành đã lên +%d cấp!**", lvls)
+		}
 		return note, nil
 
 	case engine.BattleLost:

@@ -35,6 +35,12 @@ internal/
     rpg_leaderboard.go        # /leaderboard (Level, Power, Gold, Tower)
     rpg_guild.go              # /guild (lập hội, quỹ, buff chung, raid, kick/transfer/upgrade)
     rpg_help.go               # /help (hướng dẫn chơi & tổng hợp lệnh RPG)
+    rpg_craft.go              # /craft (chế tạo trang bị từ nguyên liệu)
+    rpg_reforge.go            # /reforge (reroll substats trang bị Uncommon+)
+    rpg_advance.go            # /advance (chuyển chức Lv.10+, 8 subclass)
+    rpg_market.go             # /market (sàn giao dịch bất đồng bộ, thuế 5%)
+    rpg_achievement.go        # /achievement (thành tựu & danh hiệu)
+    rpg_pet.go                # /pet (sưu tầm, lên cấp & buff thụ động)
   interactions/
     router.go                 # Router cho Button/SelectMenu/Modal (exact & longest-prefix match)
   storage/

@@ -54,11 +54,17 @@ Bot Discord game nhập vai (RPG) viết bằng **Go** (`discordgo`) + **SQLite*
 | `/inventory` | Dùng / Trang bị / Bán / Phân giải vật phẩm |
 | `/shop` | Cửa hàng (hỗ trợ mua `x1`, `x5`, `x10`) |
 | `/upgrade` | Cường hóa trang bị (`+1` → `+10`) |
+| `/craft` | Chế tạo trang bị/vật phẩm hiếm từ Tinh Hoa & Đá CH |
+| `/reforge` | Tái rèn (reroll) dòng chỉ số phụ cho trang bị Uncommon+ |
+| `/advance` | Chuyển chức nâng cao (Lv.10+, 2 nhánh/Class) |
 | `/dungeon` | Leo Tháp Cổ Đại (Roguelike + Boss tầng) |
 | `/quest` | Nhiệm vụ ngày / tuần |
+| `/achievement` | Thành tựu & đeo Danh hiệu trên `/profile` |
+| `/pet` | Sưu tầm, mua & trang bị Pet đồng hành |
 | `/duel @user` | Thách đấu PvP theo lượt |
 | `/boss status` | Xem & đánh World Boss *(spawn thủ công tạm khóa)* |
 | `/trade @user` | Giao dịch an toàn 2 chiều |
+| `/market <subcommand>` | Sàn giao dịch bất đồng bộ (`browse`, `list`, `buy`, `mine`, `cancel`) — thuế 5% |
 | `/leaderboard` | Bảng xếp hạng Level / Power / Gold / Tower |
 | `/guild <subcommand>` | `create`, `info`, `list`, `join`, `leave`, `donate`, `raid`, `kick`, `transfer`, `upgrade` |
 

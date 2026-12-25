@@ -243,6 +243,10 @@ func (h *RPGHandler) processDungeonAction(
 					_ = h.store.UpdatePlayer(ctx, player)
 				}
 				h.recordQuestEvent(ctx, userID, model.QuestEventDungeonWin, 1)
+				h.recordAchievementEvent(ctx, userID, model.AchEventTowerFloor, ds.Floor, true)
+				if lvls, pErr := h.store.AddActivePetExp(ctx, userID, 40, model.MaxPetLevel, model.PetExpToNextLevel); pErr == nil && lvls > 0 {
+					rewardNote += fmt.Sprintf("\n🐾 **Pet đồng hành đã lên +%d cấp!**", lvls)
+				}
 				note = fmt.Sprintf("🎉 **CHINH PHỤC TẦNG %d!**\n%s", ds.Floor, rewardNote)
 				ended = true
 				h.sessions.End(sessionID)

@@ -183,6 +183,7 @@ func (h *RPGHandler) distributeBossRewards(ctx context.Context, boss *engine.Wor
 		if c.UserID == snap.LastHitUser {
 			gold += 200
 			lastHitTag = " 🏆*(Last Hit +200g)*"
+			h.recordAchievementEvent(ctx, c.UserID, model.AchEventBossLastHit, 1, false)
 		}
 
 		p, err := h.store.GetPlayer(ctx, c.UserID)

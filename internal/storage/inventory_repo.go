@@ -586,6 +586,115 @@ func (s *Store) SalvageItemTx(
 	return tx.Commit()
 }
 
+// CraftItemTx atomically consumes gold and required materials and grants the crafted item.
+func (s *Store) CraftItemTx(
+	ctx context.Context,
+	userID string,
+	goldCost int64,
+	ingredients map[string]int,
+	resultItemID string,
+	resultQty int,
+	stackable bool,
+	rarity string,
+	metadataJSON string,
+) (*InventoryItem, int64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, 0, fmt.Errorf("begin craft tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var gold int64
+	if err := tx.QueryRowContext(ctx, `SELECT gold FROM players WHERE user_id = ?`, userID).Scan(&gold); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, 0, ErrNotFound
+		}
+		return nil, 0, err
+	}
+	if gold < goldCost {
+		return nil, gold, ErrInsufficientGold
+	}
+
+	for itemID, qty := range ingredients {
+		if qty <= 0 {
+			continue
+		}
+		if err := consumeItemTx(ctx, tx, userID, itemID, qty); err != nil {
+			return nil, gold, err
+		}
+	}
+
+	newGold := gold - goldCost
+	if _, err := tx.ExecContext(ctx, `UPDATE players SET gold = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`, newGold, userID); err != nil {
+		return nil, 0, err
+	}
+
+	item, err := addItemTx(ctx, tx, userID, resultItemID, resultQty, stackable, rarity, metadataJSON)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, 0, err
+	}
+	return item, newGold, nil
+}
+
+// ReforgeItemTx atomically consumes gold and material, then replaces metadata_json on the target item.
+func (s *Store) ReforgeItemTx(
+	ctx context.Context,
+	userID string,
+	inventoryID int64,
+	goldCost int64,
+	materialID string,
+	materialQty int,
+	newMetadataJSON string,
+) (int64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("begin reforge tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var gold int64
+	if err := tx.QueryRowContext(ctx, `SELECT gold FROM players WHERE user_id = ?`, userID).Scan(&gold); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, ErrNotFound
+		}
+		return 0, err
+	}
+	if gold < goldCost {
+		return gold, ErrInsufficientGold
+	}
+
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM inventory_items WHERE id = ? AND user_id = ?`, inventoryID, userID).Scan(&exists); err != nil {
+		return 0, err
+	}
+	if exists == 0 {
+		return 0, ErrNotFound
+	}
+
+	if materialID != "" && materialQty > 0 {
+		if err := consumeItemTx(ctx, tx, userID, materialID, materialQty); err != nil {
+			return gold, err
+		}
+	}
+
+	newGold := gold - goldCost
+	if _, err := tx.ExecContext(ctx, `UPDATE players SET gold = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`, newGold, userID); err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE inventory_items SET metadata_json = ? WHERE id = ? AND user_id = ?`, newMetadataJSON, inventoryID, userID); err != nil {
+		return 0, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return newGold, nil
+}
+
 func consumeItemTx(ctx context.Context, tx *sql.Tx, userID, itemID string, qty int) error {
 	var rowID int64
 	var currentQty int

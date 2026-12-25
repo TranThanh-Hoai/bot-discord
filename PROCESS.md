@@ -1,7 +1,7 @@
 # PROCESS.md — Theo Dõi Tiến Độ Triển Khai
 
-- **Branch hiện tại:** `feat/rpg-phase-4`
-- **Giai đoạn đang thực hiện:** Hoàn thành Giai đoạn 1 → 4.5 (chuẩn bị merge `main`)
+- **Branch hiện tại:** `feat/rpg-phase-5`
+- **Giai đoạn đang thực hiện:** Đã hoàn thành toàn bộ Giai đoạn 1 → 5
 - **Cập nhật gần nhất:** 2026-12-25
 
 ---
@@ -14,7 +14,7 @@
 | Giai đoạn 3 | Chiều sâu RPG (Progression & Build) | ✅ Hoàn thành |
 | Giai đoạn 4 | Tương tác cộng đồng (Multiplayer & Social) | ✅ Hoàn thành |
 | Giai đoạn 4.5 | Polish, Vá lỗ hổng & Merge `main` | ✅ Hoàn thành |
-| Giai đoạn 5 | Endgame & Giữ chân người chơi | ⏳ Sắp triển khai |
+| Giai đoạn 5 | Endgame & Giữ chân người chơi | ✅ Hoàn thành |
 
 ---
 
@@ -68,7 +68,17 @@
 
 ---
 
+### Giai đoạn 5 — Endgame & Giữ Chân Người Chơi
+- [x] Migration v4 (`subclass`, `active_title`, `active_pet_id`, `market_listings`, `player_achievements`, `player_pets`).
+- [x] Chế tạo (`/craft`), tái rèn substats (`/reforge`), chuyển chức Lv.10+ (`/advance` + 8 subclass & kỹ năng độc quyền).
+- [x] Sàn giao dịch bất đồng bộ (`/market browse|list|buy|mine|cancel`) thuế 5%, atomic chống dupe, giữ nguyên `upgrade_level`/`rarity`/`metadata_json`.
+- [x] Thành tựu & danh hiệu (`/achievement`), Pet đồng hành (`/pet`) tự lên cấp và cộng chỉ số thụ động vào `EffectiveStats`.
+- [x] Bộ test tích hợp `rpg_phase5_test.go`.
+
+---
+
 ## Nhật ký thay đổi (Changelog)
+- **2026-12-25 (`feat/rpg-phase-5`):** Hoàn tất Giai đoạn 5 (5A/5B/5C) — migration v4, `/craft`, `/reforge`, `/advance`, `/market`, `/achievement`, `/pet`, tích hợp `/profile` & battle rewards kèm kiểm thử tích hợp.
 - **2026-12-25 (`feat/rpg-phase-4` → `main`):** Hoàn tất Giai đoạn 4.5 — bổ sung bán/phân giải `/inventory`, tạm khóa `/boss spawn`, thêm `/help`, mua nhiều `/shop`, lọc khu vực `/hunt`, quản trị/tiêu quỹ `/guild`, cleanup RAM TTL & fix race `TradeState`, cập nhật toàn bộ tài liệu và lên kế hoạch Phase 5.
 - **2026-12-24 (`feat/rpg-phase-4`):** Hoàn tất Giai đoạn 4 — migration v3 (`duel_wins`/`duel_losses`, `guilds`, `guild_members`), `social_repo.go`, multiplayer engine (`DuelState`, `WorldBossState`, `TradeState`, `CombatPower`, `GuildBuff`), UI Phase 4, và 5 lệnh cộng đồng (`/duel`, `/boss`, `/trade`, `/leaderboard`, `/guild`) kèm world boss scheduler & test tích hợp.
 - **2026-12-24 (`feat/rpg-phase-3`):** Hoàn tất Giai đoạn 3 — migration v2 (`tower_floor`, `stamina_updated_at`, `player_quests`), độ hiếm + substats (`metadata_json`), 4 kỹ năng/Class + status effects (`Stun`/`Poison`/`Burn`/`Shield`/`Lifesteal`), hồi phục Stamina thụ động, và 3 lệnh `/upgrade`, `/dungeon`, `/quest`.

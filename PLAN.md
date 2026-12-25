@@ -102,21 +102,21 @@ Tài liệu này mô tả lộ trình phát triển tổng thể cho Discord RPG
 **Mục tiêu:** Tạo vòng lặp endgame dài hạn với chế tạo, chuyển chức, chợ bất đồng bộ, thành tựu và pet.
 
 ### 5A — Chế tạo, Tái rèn & Chuyển chức
-- [ ] Schema migration v4: thêm `subclass`, `active_title`, `active_pet_id` vào `players`; tạo bảng `market_listings`, `player_achievements`, `player_pets`.
-- [ ] `/craft`: Chế tạo trang bị/vật phẩm hiếm (`flame_blade`, `arcane_scepter`, `shadow_cloak`, `dragon_plate`, `phoenix_ring`, `protection_scroll`) từ `rare_essence`, `upgrade_stone`, vàng.
-- [ ] `/reforge`: Tái rèn (reroll) các dòng chỉ số phụ (`metadata_json.substats`) cho trang bị từ Uncommon trở lên.
-- [ ] `/advance`: Chuyển chức (Job Advancement) ở **Lv.10+** — 2 nhánh/Class kèm bonus chỉ số và kỹ năng độc quyền:
+- [x] Schema migration v4: thêm `subclass`, `active_title`, `active_pet_id` vào `players`; tạo bảng `market_listings`, `player_achievements`, `player_pets`.
+- [x] `/craft`: Chế tạo trang bị/vật phẩm hiếm (`flame_blade`, `arcane_scepter`, `shadow_cloak`, `dragon_plate`, `phoenix_ring`, `protection_scroll`) từ `rare_essence`, `upgrade_stone`, vàng.
+- [x] `/reforge`: Tái rèn (reroll) các dòng chỉ số phụ (`metadata_json.substats`) cho trang bị từ Uncommon trở lên.
+- [x] `/advance`: Chuyển chức (Job Advancement) ở **Lv.10+** — 2 nhánh/Class kèm bonus chỉ số và kỹ năng độc quyền:
   - `Warrior` → `Paladin` | `Berserker`
   - `Mage` → `Pyromancer` | `Archmage`
   - `Assassin` → `Shadowblade` | `Venomancer`
   - `Archer` → `Ranger` | `ArcaneArcher`
 
 ### 5B — Sàn giao dịch bất đồng bộ (`/market`)
-- [ ] Treo bán vật phẩm/trang bị khi offline (`list`), duyệt & lọc (`browse`), quản lý đơn (`mine`), mua (`buy`), hủy đơn hoàn đồ (`cancel`).
-- [ ] Giao dịch atomic chống dupe, giữ nguyên `upgrade_level`, `rarity`, `metadata_json`; **thuế sàn 5%** khi bán thành công để kiểm soát lạm phát vàng.
+- [x] Treo bán vật phẩm/trang bị khi offline (`list`), duyệt & lọc (`browse`), quản lý đơn (`mine`), mua (`buy`), hủy đơn hoàn đồ (`cancel`).
+- [x] Giao dịch atomic chống dupe, giữ nguyên `upgrade_level`, `rarity`, `metadata_json`; **thuế sàn 5%** khi bán thành công để kiểm soát lạm phát vàng.
 
 ### 5C — Thành tựu, Danh hiệu & Pet đồng hành
-- [ ] `/achievement`: Theo dõi mốc (Hunt, Tháp, Duel, Last Hit Boss, Chế tạo, Level, Chuyển chức...), mở khóa nhận thưởng & đeo **Danh hiệu** hiển thị trên `/profile` & `/leaderboard`.
-- [ ] `/pet`: Sưu tầm, chọn 1 Pet đồng hành (`wolf_pup`, `fire_sprite`, `mini_golem`, `shadow_cat`), tự lên cấp khi thắng trận và cộng chỉ số thụ động vào `EffectiveStats`.
+- [x] `/achievement`: Theo dõi mốc (Hunt, Tháp, Duel, Last Hit Boss, Chế tạo, Level, Chuyển chức...), mở khóa nhận thưởng & đeo **Danh hiệu** hiển thị trên `/profile` & `/leaderboard`.
+- [x] `/pet`: Sưu tầm, chọn 1 Pet đồng hành (`wolf_pup`, `fire_sprite`, `mini_golem`, `shadow_cat`), tự lên cấp khi thắng trận và cộng chỉ số thụ động vào `EffectiveStats`.
 
 **Definition of Done:** Toàn bộ tính năng Phase 5 có unit/integration test xanh và build thành công.

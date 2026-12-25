@@ -73,13 +73,19 @@ func (h *RPGHandler) Commands() []Command {
 		h.cmdShop(),
 		h.cmdDaily(),
 		h.cmdUpgrade(),
+		h.cmdCraft(),
+		h.cmdReforge(),
+		h.cmdAdvance(),
 		h.cmdDungeon(),
 		h.cmdQuest(),
 		h.cmdDuel(),
 		h.cmdBoss(),
 		h.cmdTrade(),
+		h.cmdMarket(),
 		h.cmdLeaderboard(),
 		h.cmdGuild(),
+		h.cmdAchievement(),
+		h.cmdPet(),
 	}
 }
 
@@ -143,6 +149,12 @@ func (h *RPGHandler) RegisterInteractions(router *interactions.Router) {
 	router.HandleComponentPrefix("rpg:trade:", h.handleTradeInteraction)
 	router.HandleModalPrefix("rpg:trade:goldmodal:", h.handleTradeGoldModal)
 	router.HandleComponentPrefix("rpg:leaderboard:", h.handleLeaderboardInteraction)
+	router.HandleComponentPrefix("rpg:craft:", h.handleCraftInteraction)
+	router.HandleComponentPrefix("rpg:reforge:", h.handleReforgeInteraction)
+	router.HandleComponentPrefix("rpg:advance:", h.handleAdvanceInteraction)
+	router.HandleComponentPrefix("rpg:market:", h.handleMarketInteraction)
+	router.HandleComponentPrefix("rpg:ach:", h.handleAchievementInteraction)
+	router.HandleComponentPrefix("rpg:pet:", h.handlePetInteraction)
 }
 
 func interactionUser(i *discordgo.InteractionCreate) *discordgo.User {

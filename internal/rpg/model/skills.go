@@ -298,10 +298,20 @@ func ClassSkills(classID ClassID) []ClassSkill {
 
 // UnlockedSkills returns skills usable by a player of classID at level.
 func UnlockedSkills(classID ClassID, level int) []ClassSkill {
+	return UnlockedSkillsWithSubclass(classID, "", level)
+}
+
+// UnlockedSkillsWithSubclass returns base unlocked skills plus the player's subclass skill (if advanced).
+func UnlockedSkillsWithSubclass(classID ClassID, subclassID SubclassID, level int) []ClassSkill {
 	var out []ClassSkill
 	for _, sk := range classSkills[classID] {
 		if level >= sk.UnlockLevel {
 			out = append(out, sk)
+		}
+	}
+	if subclassID != "" {
+		if sc, ok := GetSubclass(subclassID); ok && sc.BaseClass == classID && level >= sc.Skill.UnlockLevel {
+			out = append(out, sc.Skill)
 		}
 	}
 	if len(out) == 0 && len(classSkills[classID]) > 0 {
@@ -310,11 +320,16 @@ func UnlockedSkills(classID ClassID, level int) []ClassSkill {
 	return out
 }
 
-// GetSkill finds a class skill by ID.
+// GetSkill finds a class skill (including subclass signature skills) by ID.
 func GetSkill(classID ClassID, skillID string) (ClassSkill, bool) {
 	for _, sk := range classSkills[classID] {
 		if sk.ID == skillID {
 			return sk, true
+		}
+	}
+	for _, sc := range SubclassesForClass(classID) {
+		if sc.Skill.ID == skillID {
+			return sc.Skill, true
 		}
 	}
 	return ClassSkill{}, false
