@@ -76,16 +76,29 @@ func (h *RPGHandler) loadProfile(
 	if regen := engine.RegenerateStamina(player, h.now()); regen > 0 {
 		_ = h.store.UpdatePlayer(ctx, player)
 	}
-	equipped, err := h.store.GetEquippedItems(ctx, userID)
+	stats, equipped, _, err := h.computeFullEffectiveStats(ctx, player)
 	if err != nil {
 		return nil, model.EffectiveStats{}, nil, err
 	}
+	return player, stats, equipped, nil
+}
+
+func (h *RPGHandler) computeFullEffectiveStats(
+	ctx context.Context,
+	player *storage.Player,
+) (model.EffectiveStats, []storage.InventoryItem, int, error) {
+	equipped, err := h.store.GetEquippedItems(ctx, player.UserID)
+	if err != nil {
+		return model.EffectiveStats{}, nil, 0, err
+	}
 	stats := engine.ComputeEffectiveStats(player, equipped)
-	if pet, pErr := h.store.GetActivePet(ctx, userID); pErr == nil && pet != nil {
+	if pet, pErr := h.store.GetActivePet(ctx, player.UserID); pErr == nil && pet != nil {
 		stats = engine.ApplyPetBuff(stats, pet.PetID, pet.Level)
 	}
-	if g, gErr := h.store.GetPlayerGuild(ctx, userID); gErr == nil && g != nil {
+	guildLevel := 0
+	if g, gErr := h.store.GetPlayerGuild(ctx, player.UserID); gErr == nil && g != nil {
+		guildLevel = g.Level
 		stats = engine.ApplyGuildBuff(stats, g.Level)
 	}
-	return player, stats, equipped, nil
+	return stats, equipped, guildLevel, nil
 }

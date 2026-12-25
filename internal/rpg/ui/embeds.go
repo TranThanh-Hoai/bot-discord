@@ -397,13 +397,25 @@ func InventoryViewWithMode(
 				}
 			}
 			extra := ""
+			includeOption := true
 			switch mode {
 			case "sell":
 				actionLabel = fmt.Sprintf("Bán +%dg", def.SellPrice)
-				extra = fmt.Sprintf(" *(bán: %dg)*", def.SellPrice)
+				if inv.Equipped {
+					extra = " *(đang mặc — không thể bán)*"
+					includeOption = false
+				} else {
+					extra = fmt.Sprintf(" *(bán: %dg)*", def.SellPrice)
+				}
 			case "salvage":
-				if def.IsEquipment() {
+				if def.IsEquipment() && !inv.Equipped {
 					actionLabel = "Phân giải"
+				} else if inv.Equipped {
+					extra = " *(đang mặc — tháo trước khi phân giải)*"
+					includeOption = false
+				} else {
+					extra = " *(không thể phân giải)*"
+					includeOption = false
 				}
 			}
 
@@ -416,6 +428,10 @@ func InventoryViewWithMode(
 				"**%d.** %s%s%s — %s%s",
 				idx+1, FormatInventoryItemTitle(def, inv), qtyStr, tag, FormatInventoryItemStats(def, inv), extra,
 			))
+
+			if !includeOption {
+				continue
+			}
 
 			optLabel := fmt.Sprintf("[%s] %s", actionLabel, def.Name)
 			if inv.UpgradeLevel > 0 {

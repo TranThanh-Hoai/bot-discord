@@ -76,16 +76,21 @@ func (h *RPGHandler) buildLeaderboard(ctx context.Context, category string) ([]u
 	}
 	entries := make([]ui.LeaderboardEntry, 0, len(players))
 	for _, p := range players {
-		eq, _ := h.store.GetEquippedItems(ctx, p.UserID)
-		stats := engine.ComputeEffectiveStats(&p, eq)
+		pCopy := p
+		stats, _, _, err := h.computeFullEffectiveStats(ctx, &pCopy)
+		if err != nil {
+			eq, _ := h.store.GetEquippedItems(ctx, p.UserID)
+			stats = engine.ComputeEffectiveStats(&pCopy, eq)
+		}
 		entries = append(entries, ui.LeaderboardEntry{
-			Name:       p.Name,
-			Class:      p.Class,
-			Level:      p.Level,
-			Gold:       p.Gold,
-			Power:      engine.CombatPower(p, stats),
-			TowerFloor: p.TowerFloor,
-			DuelWins:   p.DuelWins,
+			Name:        p.Name,
+			Class:       p.Class,
+			ActiveTitle: p.ActiveTitle,
+			Level:       p.Level,
+			Gold:        p.Gold,
+			Power:       engine.CombatPower(p, stats),
+			TowerFloor:  p.TowerFloor,
+			DuelWins:    p.DuelWins,
 		})
 	}
 

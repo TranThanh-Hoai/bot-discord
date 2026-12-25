@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"bot-discord/internal/rpg/engine"
+	"bot-discord/internal/rpg/model"
 	"bot-discord/internal/rpg/ui"
 	"bot-discord/internal/storage"
 	"github.com/bwmarrin/discordgo"
@@ -71,6 +72,7 @@ func (h *RPGHandler) claimDaily(ctx context.Context, userID string) (*storage.Pl
 		return player, eval, nil
 	}
 
+	engine.RegenerateStamina(player, now)
 	player.DailyStreak = eval.NewStreak
 	player.LastDailyAt = &now
 	player.Gold += eval.Gold
@@ -80,5 +82,6 @@ func (h *RPGHandler) claimDaily(ctx context.Context, userID string) (*storage.Pl
 		return nil, engine.DailyEvaluation{}, err
 	}
 
+	h.recordAchievementEvent(ctx, userID, model.AchEventGold, int(player.Gold), true)
 	return player, eval, nil
 }

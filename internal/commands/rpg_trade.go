@@ -65,6 +65,9 @@ func (h *RPGHandler) cmdTrade() Command {
 
 			embed, comps := h.renderTrade(ctx, trade, "")
 			h.respondEmbed(s, i, embed, comps)
+			if msg, err := s.InteractionResponse(i.Interaction); err == nil && msg != nil {
+				trade.SetMessage(msg.ChannelID, msg.ID)
+			}
 		},
 	}
 }
@@ -190,7 +193,17 @@ func (h *RPGHandler) handleTradeInteraction(s *discordgo.Session, i *discordgo.I
 			return
 		}
 		embed, comps := h.renderTrade(ctx, trade, "Đã cập nhật vật phẩm — vui lòng xác nhận lại!")
-		h.respondEmbed(s, i, embed, comps)
+		if h.editTradeMessage(s, trade, embed, comps) {
+			_ = s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+				Type: discordgo.InteractionResponseUpdateMessage,
+				Data: &discordgo.InteractionResponseData{
+					Content:    "✅ Đã cập nhật vật phẩm trên bảng giao dịch chính!",
+					Components: []discordgo.MessageComponent{},
+				},
+			})
+		} else {
+			h.respondEmbed(s, i, embed, comps)
+		}
 	case "confirm":
 		both, err := trade.Confirm(user.ID)
 		if err != nil {
@@ -201,13 +214,22 @@ func (h *RPGHandler) handleTradeInteraction(s *discordgo.Session, i *discordgo.I
 		if both {
 			st := trade.Snapshot()
 			if err := h.store.ExecuteTradeTx(ctx, st.UserA, st.UserB, st.GoldA, st.GoldB, st.ItemsA, st.ItemsB); err != nil {
-				h.respondEphemeral(s, i, "❌ Giao dịch thất bại: "+err.Error())
+				trade.AbortExecution()
+				h.respondEphemeral(s, i, "❌ Giao dịch thất bại (đã hủy xác nhận để an toàn): "+err.Error())
+				embed, comps := h.renderTrade(ctx, trade, "⚠️ Giao dịch lỗi — hai bên vui lòng kiểm tra lại và xác nhận lại!")
+				h.editTradeMessage(s, trade, embed, comps)
 				return
 			}
 			trade.MarkDone()
 			h.socialMu.Lock()
 			delete(h.trades, tradeID)
 			h.socialMu.Unlock()
+			if pA, err := h.store.GetPlayer(ctx, st.UserA); err == nil {
+				h.recordAchievementEvent(ctx, st.UserA, model.AchEventGold, int(pA.Gold), true)
+			}
+			if pB, err := h.store.GetPlayer(ctx, st.UserB); err == nil {
+				h.recordAchievementEvent(ctx, st.UserB, model.AchEventGold, int(pB.Gold), true)
+			}
 		} else {
 			notice = "Đã ghi nhận xác nhận — đang chờ bên còn lại!"
 		}
@@ -271,7 +293,32 @@ func (h *RPGHandler) handleTradeGoldModal(s *discordgo.Session, i *discordgo.Int
 	ctx, cancel := context.WithTimeout(context.Background(), rpgRequestTimeout)
 	defer cancel()
 	embed, comps := h.renderTrade(ctx, trade, fmt.Sprintf("Đã đặt **%d Vàng** — vui lòng xác nhận lại!", amt))
-	h.respondEmbed(s, i, embed, comps)
+	if h.editTradeMessage(s, trade, embed, comps) {
+		h.respondEphemeral(s, i, fmt.Sprintf("✅ Đã cập nhật số vàng giao dịch thành **%d Vàng**!", amt))
+	} else {
+		h.respondEmbed(s, i, embed, comps)
+	}
+}
+
+func (h *RPGHandler) editTradeMessage(s *discordgo.Session, trade *engine.TradeState, embed *discordgo.MessageEmbed, comps []discordgo.MessageComponent) bool {
+	if s == nil || trade == nil {
+		return false
+	}
+	chID, msgID := trade.GetMessage()
+	if chID == "" || msgID == "" {
+		return false
+	}
+	_, err := s.ChannelMessageEditComplex(&discordgo.MessageEdit{
+		Channel:    chID,
+		ID:         msgID,
+		Embeds:     &[]*discordgo.MessageEmbed{embed},
+		Components: &comps,
+	})
+	if err != nil {
+		h.log.Warn("trade: failed to edit canonical message", "channel_id", chID, "message_id", msgID, "error", err)
+		return false
+	}
+	return true
 }
 
 func (h *RPGHandler) renderTrade(ctx context.Context, trade *engine.TradeState, notice string) (*discordgo.MessageEmbed, []discordgo.MessageComponent) {

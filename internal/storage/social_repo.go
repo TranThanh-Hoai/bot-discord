@@ -100,11 +100,11 @@ func (s *Store) ExecuteTradeTx(
 	}
 
 	// Validate & transfer items A -> B
-	if err := transferTradeItemsTx(ctx, tx, userA, userB, itemIDsA); err != nil {
+	if err := s.transferTradeItemsTx(ctx, tx, userA, userB, itemIDsA); err != nil {
 		return err
 	}
 	// Validate & transfer items B -> A
-	if err := transferTradeItemsTx(ctx, tx, userB, userA, itemIDsB); err != nil {
+	if err := s.transferTradeItemsTx(ctx, tx, userB, userA, itemIDsB); err != nil {
 		return err
 	}
 
@@ -123,11 +123,21 @@ func (s *Store) ExecuteTradeTx(
 	return tx.Commit()
 }
 
-func transferTradeItemsTx(ctx context.Context, tx *sql.Tx, fromUser, toUser string, invIDs []int64) error {
+func (s *Store) transferTradeItemsTx(ctx context.Context, tx *sql.Tx, fromUser, toUser string, invIDs []int64) error {
+	seen := make(map[int64]bool, len(invIDs))
 	for _, id := range invIDs {
-		var owner string
-		var equipped int
-		err := tx.QueryRowContext(ctx, `SELECT user_id, equipped FROM inventory_items WHERE id = ?`, id).Scan(&owner, &equipped)
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+
+		var owner, itemID, metaJSON string
+		var equipped, qty, upgradeLevel int
+		err := tx.QueryRowContext(
+			ctx,
+			`SELECT user_id, item_id, quantity, equipped, upgrade_level, metadata_json FROM inventory_items WHERE id = ?`,
+			id,
+		).Scan(&owner, &itemID, &qty, &equipped, &upgradeLevel, &metaJSON)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("%w: item #%d missing", ErrInvalidTrade, id)
 		}
@@ -140,6 +150,34 @@ func transferTradeItemsTx(ctx context.Context, tx *sql.Tx, fromUser, toUser stri
 		if equipped != 0 {
 			return fmt.Errorf("%w: item #%d is currently equipped", ErrInvalidTrade, id)
 		}
+		if metaJSON == "" {
+			metaJSON = "{}"
+		}
+
+		// Merge cleanly into recipient's existing unequipped stack when item is stackable and unmodified.
+		if s.isStackable != nil && s.isStackable(itemID) && upgradeLevel == 0 && metaJSON == "{}" {
+			var existingID int64
+			mergeErr := tx.QueryRowContext(
+				ctx,
+				`SELECT id FROM inventory_items
+				 WHERE user_id = ? AND item_id = ? AND equipped = 0 AND upgrade_level = 0 AND metadata_json = '{}'
+				 ORDER BY id ASC LIMIT 1`,
+				toUser, itemID,
+			).Scan(&existingID)
+			if mergeErr == nil {
+				if _, err := tx.ExecContext(ctx, `UPDATE inventory_items SET quantity = quantity + ? WHERE id = ?`, qty, existingID); err != nil {
+					return fmt.Errorf("merge trade item #%d: %w", id, err)
+				}
+				if _, err := tx.ExecContext(ctx, `DELETE FROM inventory_items WHERE id = ?`, id); err != nil {
+					return fmt.Errorf("delete merged trade item #%d: %w", id, err)
+				}
+				continue
+			}
+			if !errors.Is(mergeErr, sql.ErrNoRows) {
+				return fmt.Errorf("lookup recipient stack for trade item #%d: %w", id, mergeErr)
+			}
+		}
+
 		if _, err := tx.ExecContext(ctx, `UPDATE inventory_items SET user_id = ? WHERE id = ?`, toUser, id); err != nil {
 			return fmt.Errorf("transfer item #%d: %w", id, err)
 		}

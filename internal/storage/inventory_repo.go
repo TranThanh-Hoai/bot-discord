@@ -239,7 +239,7 @@ func (s *Store) RemoveItemByID(ctx context.Context, userID string, inventoryID i
 	return nil
 }
 
-// ConsumeItemByItemID consumes qty of an unequipped item matching itemID.
+// ConsumeItemByItemID consumes qty of an unequipped item matching itemID across one or more stacks.
 func (s *Store) ConsumeItemByItemID(ctx context.Context, userID, itemID string, qty int) error {
 	if qty <= 0 {
 		return fmt.Errorf("quantity must be positive, got %d", qty)
@@ -251,28 +251,8 @@ func (s *Store) ConsumeItemByItemID(ctx context.Context, userID, itemID string, 
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var rowID int64
-	var currentQty int
-	err = tx.QueryRowContext(
-		ctx,
-		`SELECT id, quantity FROM inventory_items WHERE user_id = ? AND item_id = ? AND equipped = 0 AND quantity >= ? ORDER BY id ASC LIMIT 1`,
-		userID, itemID, qty,
-	).Scan(&rowID, &currentQty)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrInsufficientQuantity
-	}
-	if err != nil {
-		return fmt.Errorf("find consumable %q: %w", itemID, err)
-	}
-
-	if currentQty == qty {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM inventory_items WHERE id = ?`, rowID); err != nil {
-			return fmt.Errorf("delete consumed item %d: %w", rowID, err)
-		}
-	} else {
-		if _, err := tx.ExecContext(ctx, `UPDATE inventory_items SET quantity = quantity - ? WHERE id = ?`, qty, rowID); err != nil {
-			return fmt.Errorf("decrement consumed item %d: %w", rowID, err)
-		}
+	if err := consumeItemTx(ctx, tx, userID, itemID, qty); err != nil {
+		return err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -696,27 +676,64 @@ func (s *Store) ReforgeItemTx(
 }
 
 func consumeItemTx(ctx context.Context, tx *sql.Tx, userID, itemID string, qty int) error {
-	var rowID int64
-	var currentQty int
-	err := tx.QueryRowContext(
+	var total sql.NullInt64
+	if err := tx.QueryRowContext(
 		ctx,
-		`SELECT id, quantity FROM inventory_items WHERE user_id = ? AND item_id = ? AND equipped = 0 AND quantity >= ? ORDER BY id ASC LIMIT 1`,
-		userID, itemID, qty,
-	).Scan(&rowID, &currentQty)
-	if errors.Is(err, sql.ErrNoRows) {
+		`SELECT COALESCE(SUM(quantity), 0) FROM inventory_items WHERE user_id = ? AND item_id = ? AND equipped = 0`,
+		userID, itemID,
+	).Scan(&total); err != nil {
+		return fmt.Errorf("sum item %q in tx: %w", itemID, err)
+	}
+	if int(total.Int64) < qty {
 		return ErrInsufficientQuantity
 	}
+
+	rows, err := tx.QueryContext(
+		ctx,
+		`SELECT id, quantity FROM inventory_items WHERE user_id = ? AND item_id = ? AND equipped = 0 ORDER BY id ASC`,
+		userID, itemID,
+	)
 	if err != nil {
-		return fmt.Errorf("find item %q in tx: %w", itemID, err)
+		return fmt.Errorf("list item %q stacks in tx: %w", itemID, err)
 	}
-	if currentQty == qty {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM inventory_items WHERE id = ?`, rowID); err != nil {
-			return fmt.Errorf("delete item %d in tx: %w", rowID, err)
+	type stackRow struct {
+		id  int64
+		qty int
+	}
+	var stacks []stackRow
+	for rows.Next() {
+		var sr stackRow
+		if err := rows.Scan(&sr.id, &sr.qty); err != nil {
+			rows.Close()
+			return fmt.Errorf("scan item %q stack: %w", itemID, err)
 		}
-		return nil
+		stacks = append(stacks, sr)
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE inventory_items SET quantity = quantity - ? WHERE id = ?`, qty, rowID); err != nil {
-		return fmt.Errorf("decrement item %d in tx: %w", rowID, err)
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("iterate item %q stacks: %w", itemID, err)
+	}
+	rows.Close()
+
+	remaining := qty
+	for _, sr := range stacks {
+		if remaining <= 0 {
+			break
+		}
+		if sr.qty <= remaining {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM inventory_items WHERE id = ?`, sr.id); err != nil {
+				return fmt.Errorf("delete item %d in tx: %w", sr.id, err)
+			}
+			remaining -= sr.qty
+		} else {
+			if _, err := tx.ExecContext(ctx, `UPDATE inventory_items SET quantity = quantity - ? WHERE id = ?`, remaining, sr.id); err != nil {
+				return fmt.Errorf("decrement item %d in tx: %w", sr.id, err)
+			}
+			remaining = 0
+		}
+	}
+	if remaining > 0 {
+		return ErrInsufficientQuantity
 	}
 	return nil
 }

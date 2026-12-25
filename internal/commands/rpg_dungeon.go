@@ -82,8 +82,6 @@ func (h *RPGHandler) startDungeon(ctx context.Context, userID string) (*session.
 	}
 
 	player.Stamina -= dungeonStaminaCost
-	now := h.now().UTC()
-	player.StaminaUpdatedAt = &now
 	if err := h.store.UpdatePlayer(ctx, player); err != nil {
 		h.sessions.End(sess.ID)
 		return nil, nil, err
@@ -215,6 +213,11 @@ func (h *RPGHandler) processDungeonAction(
 			}
 		case "flee":
 			b.Status = engine.BattleFled
+			if player, pErr := h.store.GetPlayer(ctx, userID); pErr == nil {
+				player.HP = max(1, b.PlayerHP)
+				player.MP = max(0, b.PlayerMP)
+				_ = h.store.UpdatePlayer(ctx, player)
+			}
 			note = fmt.Sprintf("Bạn đã rút lui khỏi **Tháp Tầng %d**.", ds.Floor)
 			ds.Stage = engine.DungeonFailed
 			ended = true
@@ -285,19 +288,31 @@ func (h *RPGHandler) grantBattleVictoryRewards(ctx context.Context, battle *engi
 	player.MP = battle.PlayerMP
 	player.Gold += rewards.Gold
 
-	levelsGained, err := engine.ApplyExp(player, rewards.Exp)
+	totalExp := rewards.Exp
+	guildExpBonus := int64(0)
+	if g, gErr := h.store.GetPlayerGuild(ctx, player.UserID); gErr == nil && g != nil {
+		totalExp, guildExpBonus = engine.ApplyGuildExpBuff(rewards.Exp, g.Level)
+	}
+
+	levelsGained, err := engine.ApplyExp(player, totalExp)
 	if err != nil {
 		return "", err
 	}
 	if levelsGained > 0 {
-		equipped, _ := h.store.GetEquippedItems(ctx, player.UserID)
-		newStats := engine.ComputeEffectiveStats(player, equipped)
+		newStats, _, _, sErr := h.computeFullEffectiveStats(ctx, player)
+		if sErr != nil {
+			equipped, _ := h.store.GetEquippedItems(ctx, player.UserID)
+			newStats = engine.ComputeEffectiveStats(player, equipped)
+		}
 		player.HP = newStats.MaxHP
 		player.MP = newStats.MaxMP
 	}
 	if err := h.store.UpdatePlayer(ctx, player); err != nil {
 		return "", err
 	}
+
+	h.recordAchievementEvent(ctx, player.UserID, model.AchEventLevel, player.Level, true)
+	h.recordAchievementEvent(ctx, player.UserID, model.AchEventGold, int(player.Gold), true)
 
 	var dropParts []string
 	for _, drop := range rewards.Drops {
@@ -326,7 +341,11 @@ func (h *RPGHandler) grantBattleVictoryRewards(ctx context.Context, battle *engi
 	}
 
 	var summary []string
-	summary = append(summary, fmt.Sprintf("⭐ **+%d EXP** • 💰 **+%d Vàng**", rewards.Exp, rewards.Gold))
+	expLine := fmt.Sprintf("⭐ **+%d EXP**", totalExp)
+	if guildExpBonus > 0 {
+		expLine += fmt.Sprintf(" *(+%d Guild)*", guildExpBonus)
+	}
+	summary = append(summary, fmt.Sprintf("%s • 💰 **+%d Vàng**", expLine, rewards.Gold))
 	if len(dropParts) > 0 {
 		summary = append(summary, fmt.Sprintf("🎒 Nhặt được: %s", strings.Join(dropParts, ", ")))
 	}

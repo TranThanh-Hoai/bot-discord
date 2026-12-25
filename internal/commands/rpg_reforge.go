@@ -98,8 +98,10 @@ func (h *RPGHandler) renderReforgeView(ctx context.Context, userID, notice strin
 	}
 	stones, _ := h.store.CountItemQuantity(ctx, userID, "upgrade_stone")
 
+	const maxReforgeDisplayLines = 20
 	var opts []discordgo.SelectMenuOption
 	var lines []string
+	totalEligible := 0
 	for _, it := range inv {
 		def, ok := model.GetItem(it.ItemID)
 		if !ok || !def.IsEquipment() {
@@ -112,7 +114,10 @@ func (h *RPGHandler) renderReforgeView(ctx context.Context, userID, notice strin
 		if model.GetRarityInfo(r).SubstatCount <= 0 {
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("• %s — %s", ui.FormatInventoryItemTitle(def, it), ui.FormatInventoryItemStats(def, it)))
+		totalEligible++
+		if len(lines) < maxReforgeDisplayLines {
+			lines = append(lines, fmt.Sprintf("• %s — %s", ui.FormatInventoryItemTitle(def, it), ui.FormatInventoryItemStats(def, it)))
+		}
 		if len(opts) < 25 {
 			opts = append(opts, discordgo.SelectMenuOption{
 				Label:       ui.FormatInventoryItemTitle(def, it),
@@ -121,6 +126,9 @@ func (h *RPGHandler) renderReforgeView(ctx context.Context, userID, notice strin
 				Emoji:       &discordgo.ComponentEmoji{Name: def.Emoji},
 			})
 		}
+	}
+	if totalEligible > maxReforgeDisplayLines {
+		lines = append(lines, fmt.Sprintf("_... và %d trang bị khác (xem đầy đủ trong menu chọn bên dưới)._", totalEligible-maxReforgeDisplayLines))
 	}
 
 	header := fmt.Sprintf("💰 **Chi phí:** `%d Vàng` + `%d 💎 Đá Cường Hóa`\n💎 Đang có: `%d Đá` • 💰 `%d Vàng`", reforgeGoldCost, reforgeStoneQty, stones, player.Gold)
@@ -131,9 +139,14 @@ func (h *RPGHandler) renderReforgeView(ctx context.Context, userID, notice strin
 		lines = append(lines, "_Bạn chưa có trang bị từ Uncommon trở lên để tái rèn!_")
 	}
 
+	desc := header + "\n\n" + strings.Join(lines, "\n")
+	if runes := []rune(desc); len(runes) > 3900 {
+		desc = string(runes[:3897]) + "..."
+	}
+
 	embed := &discordgo.MessageEmbed{
 		Title:       "🔮 Lò Tái Rèn (/reforge)",
-		Description: header + "\n\n" + strings.Join(lines, "\n"),
+		Description: desc,
 		Color:       ui.ColorPrimary,
 		Footer: &discordgo.MessageEmbedFooter{
 			Text: "Giữ nguyên độ hiếm & cấp cường hóa (+N), chỉ roll lại dòng chỉ số phụ!",

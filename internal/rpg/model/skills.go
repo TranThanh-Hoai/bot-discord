@@ -321,6 +321,7 @@ func UnlockedSkillsWithSubclass(classID ClassID, subclassID SubclassID, level in
 }
 
 // GetSkill finds a class skill (including subclass signature skills) by ID.
+// Prefer GetSkillForBuild when checking whether a specific player is allowed to cast a skill.
 func GetSkill(classID ClassID, skillID string) (ClassSkill, bool) {
 	for _, sk := range classSkills[classID] {
 		if sk.ID == skillID {
@@ -329,6 +330,22 @@ func GetSkill(classID ClassID, skillID string) (ClassSkill, bool) {
 	}
 	for _, sc := range SubclassesForClass(classID) {
 		if sc.Skill.ID == skillID {
+			return sc.Skill, true
+		}
+	}
+	return ClassSkill{}, false
+}
+
+// GetSkillForBuild returns a skill only if it belongs to classID's base kit
+// or to the player's chosen subclassID's signature skill.
+func GetSkillForBuild(classID ClassID, subclassID SubclassID, skillID string) (ClassSkill, bool) {
+	for _, sk := range classSkills[classID] {
+		if sk.ID == skillID {
+			return sk, true
+		}
+	}
+	if subclassID != "" {
+		if sc, ok := GetSubclass(subclassID); ok && sc.BaseClass == classID && sc.Skill.ID == skillID {
 			return sc.Skill, true
 		}
 	}

@@ -325,7 +325,7 @@ func (b *BattleState) PlayerUseSkillByID(skillID string, rng RNG) error {
 	if b.Status != BattleOngoing {
 		return ErrBattleFinished
 	}
-	sk, ok := model.GetSkill(b.PlayerClass, skillID)
+	sk, ok := model.GetSkillForBuild(b.PlayerClass, b.PlayerSubclass, skillID)
 	if !ok || b.PlayerLevel < sk.UnlockLevel {
 		return ErrSkillLocked
 	}

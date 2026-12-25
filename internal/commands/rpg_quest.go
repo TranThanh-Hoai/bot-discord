@@ -119,6 +119,10 @@ func (h *RPGHandler) claimQuest(ctx context.Context, userID, questID string) (st
 		return "", fmt.Errorf("không thể nhận thưởng: %w", err)
 	}
 
+	if p, pErr := h.store.GetPlayer(ctx, userID); pErr == nil {
+		h.recordAchievementEvent(ctx, userID, model.AchEventGold, int(p.Gold), true)
+	}
+
 	msg := fmt.Sprintf("🎉 Đã nhận thưởng **%s**: **+%d Vàng**", q.Title, q.RewardGold)
 	if q.RewardItemID != "" && q.RewardItemQty > 0 {
 		if def, exists := model.GetItem(q.RewardItemID); exists {
