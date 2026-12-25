@@ -148,6 +148,7 @@ func (h *RPGHandler) handleDuelInteraction(s *discordgo.Session, i *discordgo.In
 			}
 			h.recordQuestEvent(ctx, snap.WinnerID, model.QuestEventDuelPlay, 1)
 			h.recordQuestEvent(ctx, snap.LoserID, model.QuestEventDuelPlay, 1)
+			h.recordAchievementEvent(ctx, snap.WinnerID, model.AchEventDuelWin, 1, false)
 
 			winnerName := snap.Challenger.Name
 			if snap.WinnerID == snap.Opponent.UserID {

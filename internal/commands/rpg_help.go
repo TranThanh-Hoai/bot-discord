@@ -28,10 +28,15 @@ func (h *RPGHandler) cmdHelp() Command {
 						Inline: false,
 					},
 					{
-						Name: "⚔️ Tiến Trình & Sức Mạnh",
+						Name: "⚔️ Tiến Trình & Endgame",
 						Value: "• `/upgrade` — Cường hóa trang bị (`+1` → `+10`) bằng Đá Cường Hóa & Bùa Bảo Vệ\n" +
+							"• `/craft` — Chế tạo trang bị & vật phẩm hiếm từ Tinh Hoa Cổ Đại\n" +
+							"• `/reforge` — Tái rèn (reroll) dòng chỉ số phụ cho trang bị Uncommon+\n" +
+							"• `/advance` — Chuyển chức nâng cao (Lv.10+) mở khóa kỹ năng độc quyền\n" +
 							"• `/dungeon` — Leo Tháp Cổ Đại (Quái → Buff Roguelike → Boss tầng)\n" +
-							"• `/quest` — Nhiệm vụ ngày / tuần nhận thưởng tự động",
+							"• `/quest` — Nhiệm vụ ngày / tuần nhận thưởng tự động\n" +
+							"• `/achievement` — Thành tựu & đeo Danh hiệu trên `/profile`\n" +
+							"• `/pet` — Sưu tầm, mua & trang bị Pet đồng hành",
 						Inline: false,
 					},
 					{
@@ -39,6 +44,7 @@ func (h *RPGHandler) cmdHelp() Command {
 						Value: "• `/duel @user` — Thách đấu PvP theo lượt\n" +
 							"• `/boss status` — Xem & đánh World Boss *(tự động xuất hiện theo lịch)*\n" +
 							"• `/trade @user` — Giao dịch vàng/vật phẩm an toàn (xác nhận 2 chiều)\n" +
+							"• `/market browse|list|buy|mine|cancel` — Sàn giao dịch bất đồng bộ (thuế 5%)\n" +
 							"• `/leaderboard` — Bảng xếp hạng Level, Lực chiến, Vàng, Tầng Tháp\n" +
 							"• `/guild create|info|list|join|leave|donate|raid|kick|transfer|upgrade` — Quản trị hội & phụ bản tổ đội",
 						Inline: false,

@@ -139,9 +139,47 @@ func ComputeEffectiveStats(p *storage.Player, equipped []storage.InventoryItem) 
 	stats.DEF += stats.BonusDEF
 	stats.CritRate += stats.BonusCrit
 
+	if p.Subclass != "" {
+		if sc, ok := model.GetSubclass(model.SubclassID(p.Subclass)); ok {
+			stats.MaxHP += sc.BonusHP
+			stats.BonusHP += sc.BonusHP
+			stats.MaxMP += sc.BonusMP
+			stats.BonusMP += sc.BonusMP
+			stats.ATK += sc.BonusATK
+			stats.BonusATK += sc.BonusATK
+			stats.DEF += sc.BonusDEF
+			stats.BonusDEF += sc.BonusDEF
+			stats.CritRate += sc.BonusCrit
+			stats.BonusCrit += sc.BonusCrit
+		}
+	}
+
 	if stats.CritRate < 0 {
 		stats.CritRate = 0
 	}
+	if stats.CritRate > MaxTotalCritRate {
+		stats.CritRate = MaxTotalCritRate
+	}
+	return stats
+}
+
+// ApplyPetBuff adds passive combat stat bonuses from a player's active pet.
+func ApplyPetBuff(stats model.EffectiveStats, petID string, petLevel int) model.EffectiveStats {
+	def, ok := model.GetPet(petID)
+	if !ok {
+		return stats
+	}
+	bonus := def.StatsAtLevel(petLevel)
+	stats.MaxHP += bonus.HP
+	stats.BonusHP += bonus.HP
+	stats.MaxMP += bonus.MP
+	stats.BonusMP += bonus.MP
+	stats.ATK += bonus.ATK
+	stats.BonusATK += bonus.ATK
+	stats.DEF += bonus.DEF
+	stats.BonusDEF += bonus.DEF
+	stats.CritRate += bonus.Crit
+	stats.BonusCrit += bonus.Crit
 	if stats.CritRate > MaxTotalCritRate {
 		stats.CritRate = MaxTotalCritRate
 	}

@@ -154,7 +154,7 @@ SELECT
 	user_id, name, class, level, exp, gold,
 	hp, max_hp, mp, max_mp, atk, def, crit_rate,
 	stamina, max_stamina, stamina_updated_at, daily_streak, last_daily_at, tower_floor,
-	duel_wins, duel_losses, created_at, updated_at
+	duel_wins, duel_losses, subclass, active_title, active_pet_id, created_at, updated_at
 FROM players`
 	var args []any
 	if limit > 0 {
@@ -175,7 +175,7 @@ FROM players`
 			&p.UserID, &p.Name, &p.Class, &p.Level, &p.Exp, &p.Gold,
 			&p.HP, &p.MaxHP, &p.MP, &p.MaxMP, &p.ATK, &p.DEF, &p.CritRate,
 			&p.Stamina, &p.MaxStamina, &staminaUpdated, &p.DailyStreak, &lastDaily, &p.TowerFloor,
-			&p.DuelWins, &p.DuelLosses, &p.CreatedAt, &p.UpdatedAt,
+			&p.DuelWins, &p.DuelLosses, &p.Subclass, &p.ActiveTitle, &p.ActivePetID, &p.CreatedAt, &p.UpdatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan player row: %w", err)
 		}

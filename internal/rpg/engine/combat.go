@@ -61,6 +61,7 @@ type BattleState struct {
 	PlayerUserID    string
 	PlayerName      string
 	PlayerClass     model.ClassID
+	PlayerSubclass  model.SubclassID
 	PlayerLevel     int
 	PlayerHP        int
 	PlayerMaxHP     int
@@ -203,6 +204,7 @@ func NewBattleWithMonster(p *storage.Player, stats model.EffectiveStats, m model
 		PlayerUserID:      p.UserID,
 		PlayerName:        p.Name,
 		PlayerClass:       classDef.ID,
+		PlayerSubclass:    model.SubclassID(p.Subclass),
 		PlayerLevel:       p.Level,
 		PlayerHP:          hp,
 		PlayerMaxHP:       stats.MaxHP,
@@ -238,7 +240,7 @@ func NewBattleWithMonster(p *storage.Player, stats model.EffectiveStats, m model
 
 // UnlockedSkills returns the class skills currently unlocked by the player in this battle.
 func (b *BattleState) UnlockedSkills() []model.ClassSkill {
-	return model.UnlockedSkills(b.PlayerClass, b.PlayerLevel)
+	return model.UnlockedSkillsWithSubclass(b.PlayerClass, b.PlayerSubclass, b.PlayerLevel)
 }
 
 // CalculateDamage computes physical or magical damage with defense mitigation, variance, and critical hits.

@@ -146,6 +146,21 @@ func ProfileEmbed(p *storage.Player, stats model.EffectiveStats, equipped []stor
 	if ok {
 		classLabel = fmt.Sprintf("%s %s", classDef.Emoji, classDef.Name)
 	}
+	if p.Subclass != "" {
+		if sc, ok := model.GetSubclass(model.SubclassID(p.Subclass)); ok {
+			classLabel = fmt.Sprintf("%s %s *(%s)*", sc.Emoji, sc.Name, classDef.Name)
+		}
+	}
+
+	extraLines := ""
+	if p.ActiveTitle != "" {
+		extraLines += fmt.Sprintf(" • **Danh hiệu:** *「%s」*", p.ActiveTitle)
+	}
+	if p.ActivePetID != "" {
+		if pet, ok := model.GetPet(p.ActivePetID); ok {
+			extraLines += fmt.Sprintf("\n**Pet đồng hành:** %s %s", pet.Emoji, pet.Name)
+		}
+	}
 
 	expNeeded := engine.ExpToNextLevel(p.Level)
 
@@ -197,8 +212,8 @@ func ProfileEmbed(p *storage.Player, stats model.EffectiveStats, equipped []stor
 	return &discordgo.MessageEmbed{
 		Title: fmt.Sprintf("📜 Hồ Sơ Nhân Vật — %s", p.Name),
 		Description: fmt.Sprintf(
-			"**Class:** %s • **Cấp độ:** `Lv.%d`",
-			classLabel, p.Level,
+			"**Class:** %s • **Cấp độ:** `Lv.%d`%s",
+			classLabel, p.Level, extraLines,
 		),
 		Color: ColorPrimary,
 		Fields: []*discordgo.MessageEmbedField{

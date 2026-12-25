@@ -112,6 +112,54 @@ CREATE TABLE IF NOT EXISTS guild_members (
 CREATE INDEX IF NOT EXISTS idx_guild_members_guild_id ON guild_members(guild_id);
 `,
 	},
+	{
+		version: 4,
+		name:    "rpg_phase5_endgame",
+		sql: `
+ALTER TABLE players ADD COLUMN subclass TEXT NOT NULL DEFAULT '';
+ALTER TABLE players ADD COLUMN active_title TEXT NOT NULL DEFAULT '';
+ALTER TABLE players ADD COLUMN active_pet_id TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS market_listings (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	seller_id TEXT NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+	item_id TEXT NOT NULL,
+	quantity INTEGER NOT NULL,
+	upgrade_level INTEGER NOT NULL DEFAULT 0,
+	rarity TEXT NOT NULL DEFAULT 'common',
+	metadata_json TEXT NOT NULL DEFAULT '{}',
+	price INTEGER NOT NULL,
+	status TEXT NOT NULL DEFAULT 'active',
+	buyer_id TEXT NOT NULL DEFAULT '',
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	expires_at DATETIME NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_market_status_created ON market_listings(status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS player_achievements (
+	user_id TEXT NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+	achievement_id TEXT NOT NULL,
+	progress INTEGER NOT NULL DEFAULT 0,
+	unlocked INTEGER NOT NULL DEFAULT 0,
+	unlocked_at DATETIME,
+	PRIMARY KEY (user_id, achievement_id)
+);
+
+CREATE TABLE IF NOT EXISTS player_pets (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	user_id TEXT NOT NULL REFERENCES players(user_id) ON DELETE CASCADE,
+	pet_id TEXT NOT NULL,
+	name TEXT NOT NULL,
+	level INTEGER NOT NULL DEFAULT 1,
+	exp INTEGER NOT NULL DEFAULT 0,
+	active INTEGER NOT NULL DEFAULT 0,
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_player_pets_user ON player_pets(user_id);
+`,
+	},
 }
 
 func (s *Store) migrate() error {

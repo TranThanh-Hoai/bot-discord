@@ -13,8 +13,17 @@ import (
 
 // Store wraps the SQLite database connection and provides RPG persistence operations.
 type Store struct {
-	db  *sql.DB
-	log *slog.Logger
+	db          *sql.DB
+	log         *slog.Logger
+	isStackable func(itemID string) bool
+}
+
+// SetStackableChecker registers a callback used to decide whether items returned from
+// market transactions should merge into existing unequipped stacks.
+func (s *Store) SetStackableChecker(fn func(itemID string) bool) {
+	if s != nil {
+		s.isStackable = fn
+	}
 }
 
 // NewSQLite opens (or creates) a SQLite database at dbPath, applies recommended pragmas,
