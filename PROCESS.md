@@ -1,0 +1,76 @@
+# PROCESS.md — Theo Dõi Tiến Độ Triển Khai
+
+- **Branch hiện tại:** `feat/rpg-phase-4`
+- **Giai đoạn đang thực hiện:** Hoàn thành Giai đoạn 1 → 4.5 (chuẩn bị merge `main`)
+- **Cập nhật gần nhất:** 2026-12-25
+
+---
+
+## Tổng quan tiến độ
+| Giai đoạn | Tên giai đoạn | Trạng thái |
+|---|---|---|
+| Giai đoạn 1 | Nền tảng kỹ thuật (Core Infrastructure) | ✅ Hoàn thành |
+| Giai đoạn 2 | MVP chơi được ngay (Core RPG Loop) | ✅ Hoàn thành |
+| Giai đoạn 3 | Chiều sâu RPG (Progression & Build) | ✅ Hoàn thành |
+| Giai đoạn 4 | Tương tác cộng đồng (Multiplayer & Social) | ✅ Hoàn thành |
+| Giai đoạn 4.5 | Polish, Vá lỗ hổng & Merge `main` | ✅ Hoàn thành |
+| Giai đoạn 5 | Endgame & Giữ chân người chơi | ⏳ Sắp triển khai |
+
+---
+
+## Checklist chi tiết
+
+### Giai đoạn 1 — Core Infrastructure
+- [x] Tách branch phát triển `feat/rpg-phase-1` từ `main`.
+- [x] Thêm driver SQLite pure-Go (`modernc.org/sqlite`) vào `go.mod`.
+- [x] Thêm cấu hình `RPG_DB_PATH` vào `internal/config/config.go` và `.env.example`.
+- [x] Triển khai `internal/storage/sqlite.go` (WAL, Foreign Keys, busy timeout, single writer connection).
+- [x] Triển khai versioned migrations tại `internal/storage/migrations.go` (v1: `players`, `inventory_items`, `player_cooldowns`).
+- [x] Triển khai Player repository CRUD tại `internal/storage/player_repo.go` + unit tests (`sqlite_test.go`).
+- [x] Triển khai `internal/interactions/router.go` hỗ trợ MessageComponent & ModalSubmit (exact + longest-prefix match) + unit tests (`router_test.go`).
+- [x] Nâng cấp `internal/handlers/interaction.go` định tuyến ApplicationCommand, MessageComponent, ModalSubmit + unit tests (`interaction_test.go`).
+- [x] Triển khai `internal/rpg/cooldown/manager.go` (per-user/action cooldown, thread-safe, auto-cleanup) + unit tests (`manager_test.go`).
+- [x] Triển khai `internal/rpg/session/manager.go` (1 active session/user, TTL, `WithLock`, auto-cleanup) + unit tests (`manager_test.go`).
+- [x] Tích hợp storage, router, cooldown, session vào `internal/bot/bot.go` (khởi động cleanup loops & graceful shutdown).
+- [x] Tạo bộ tài liệu dự án: `AGENT.md`, `PLAN.md`, `PROCESS.md`.
+
+### Giai đoạn 2 — MVP Chơi Được Ngay
+- [x] Commit Giai đoạn 1 trên `feat/rpg-phase-1` và tách branch `feat/rpg-phase-2`.
+- [x] Thiết kế model Class (`Warrior`, `Mage`, `Assassin`, `Archer`), Monster (4 khu vực), Item (tiêu hao + trang bị) trong `internal/rpg/model` + unit tests (`model_test.go`).
+- [x] Triển khai công thức EXP lên cấp, sát thương vật lý/phép, chí mạng, chiến đấu theo lượt & điểm danh streak trong `internal/rpg/engine` + unit tests (`engine_test.go`).
+- [x] Bổ sung `internal/storage/inventory_repo.go` (thêm/bớt/tiêu thụ vật phẩm, trang bị/tháo theo slot, mua hàng atomic) + unit tests (`inventory_repo_test.go`).
+- [x] Xây dựng trình tạo Embed/Button/Select Menu/Modal trong `internal/rpg/ui` + unit tests (`ui_test.go`).
+- [x] Triển khai đầy đủ 6 slash commands & luồng tương tác (`/start`, `/profile`, `/hunt`, `/inventory`, `/shop`, `/daily`) trong `internal/commands/rpg_*.go`, tích hợp vào `internal/bot/bot.go` + integration & concurrency tests (`rpg_test.go`).
+
+### Giai đoạn 3 — Chiều Sâu RPG
+- [x] Hệ thống độ hiếm trang bị (`Common` → `Legendary`) & dòng chỉ số phụ ngẫu nhiên lưu trong `metadata_json`.
+- [x] Lệnh `/upgrade` (cường hóa trang bị `+1`..`+10`, Đá Cường Hóa, Bùa Bảo Vệ, transaction atomic).
+- [x] Hệ thống 4 kỹ năng/Class mở khóa theo level (cooldown + MP) & hiệu ứng trạng thái (`Stun`, `Poison`, `Burn`, `Shield`, `Lifesteal`).
+- [x] Lệnh `/dungeon` (leo tháp nhiều tầng: quái → chọn buff Roguelike → Boss tầng, lưu kỷ lục `tower_floor`).
+- [x] Lệnh `/quest` (nhiệm vụ ngày/tuần tự động cập nhật tiến độ) & hồi phục Stamina thụ động theo thời gian.
+
+### Giai đoạn 4 — Tương Tác Cộng Đồng
+- [x] Lệnh `/duel @user` (PvP theo lượt với nút Chấp nhận / Từ chối, lưu `duel_wins`/`duel_losses`).
+- [x] Sự kiện World Boss (`/boss status|spawn` + scheduler tự động qua `RPG_BOSS_CHANNEL_ID`, chia thưởng theo damage + last hit).
+- [x] Lệnh `/trade @user` (giao dịch vàng/vật phẩm an toàn 2 chiều, tự reset xác nhận khi sửa đề nghị, swap atomic).
+- [x] Lệnh `/leaderboard` (xếp hạng Level, Lực chiến, Vàng, Tầng Tháp kèm Select Menu đổi tiêu chí).
+- [x] Hệ thống Guild (`/guild create|info|list|join|leave|donate|raid`) với quỹ hội, buff chung và phụ bản tổ đội.
+
+---
+
+### Giai đoạn 4.5 — Polish & Vá Lỗ Hổng Gameplay
+- [x] Bán đồ (`SellItemTx`) & phân giải trang bị thừa (`SalvageItemTx`) trong `/inventory`.
+- [x] Tạm khóa `/boss spawn` thủ công để chống farm.
+- [x] Thêm lệnh `/help`, mua nhanh `x1/x5/x10` tại `/shop`, chọn `zone` trong `/hunt`.
+- [x] Bổ sung `/guild kick`, `/guild transfer`, `/guild upgrade` (tiêu quỹ hội đổi EXP).
+- [x] Dọn dẹp RAM định kỳ cho `duels`/`trades`/`guildBosses` hết hạn & fix race `trade.MarkDone()`.
+- [x] Cập nhật `README.md`, `PLAN.md`, `PROCESS.md`, `AGENT.md` + test `rpg_phase45_test.go`.
+
+---
+
+## Nhật ký thay đổi (Changelog)
+- **2026-12-25 (`feat/rpg-phase-4` → `main`):** Hoàn tất Giai đoạn 4.5 — bổ sung bán/phân giải `/inventory`, tạm khóa `/boss spawn`, thêm `/help`, mua nhiều `/shop`, lọc khu vực `/hunt`, quản trị/tiêu quỹ `/guild`, cleanup RAM TTL & fix race `TradeState`, cập nhật toàn bộ tài liệu và lên kế hoạch Phase 5.
+- **2026-12-24 (`feat/rpg-phase-4`):** Hoàn tất Giai đoạn 4 — migration v3 (`duel_wins`/`duel_losses`, `guilds`, `guild_members`), `social_repo.go`, multiplayer engine (`DuelState`, `WorldBossState`, `TradeState`, `CombatPower`, `GuildBuff`), UI Phase 4, và 5 lệnh cộng đồng (`/duel`, `/boss`, `/trade`, `/leaderboard`, `/guild`) kèm world boss scheduler & test tích hợp.
+- **2026-12-24 (`feat/rpg-phase-3`):** Hoàn tất Giai đoạn 3 — migration v2 (`tower_floor`, `stamina_updated_at`, `player_quests`), độ hiếm + substats (`metadata_json`), 4 kỹ năng/Class + status effects (`Stun`/`Poison`/`Burn`/`Shield`/`Lifesteal`), hồi phục Stamina thụ động, và 3 lệnh `/upgrade`, `/dungeon`, `/quest`.
+- **2026-12-24 (`feat/rpg-phase-2`):** Hoàn tất Giai đoạn 2 — xây dựng domain models (`model`), combat/progression engine (`engine`), inventory repository (`inventory_repo.go`), UI Embed/Component builders (`ui`), và 6 lệnh RPG tương tác (`/start`, `/profile`, `/hunt`, `/inventory`, `/shop`, `/daily`) tích hợp vào `Bot` kèm unit/integration/concurrency tests.
+- **2026-12-23 (`feat/rpg-phase-1`):** Hoàn tất Giai đoạn 1 — cài đặt SQLite storage + migration v1 + Player CRUD, Interaction Router (Button/Select/Modal), Cooldown Manager, Session Manager, wiring vào `Bot`, kiểm thử unit test và khởi tạo `AGENT.md`, `PLAN.md`, `PROCESS.md`.
