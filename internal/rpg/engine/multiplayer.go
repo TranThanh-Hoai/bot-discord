@@ -57,6 +57,23 @@ func ApplyGuildBuff(stats model.EffectiveStats, guildLevel int) model.EffectiveS
 	return stats
 }
 
+// ApplyGuildExpBuff applies the guild's passive EXP bonus to gained EXP.
+// Returns (totalExp, bonusExp).
+func ApplyGuildExpBuff(exp int64, guildLevel int) (total int64, bonus int64) {
+	if exp <= 0 {
+		return exp, 0
+	}
+	buff := GuildBuffForLevel(guildLevel)
+	if buff.EXPPct <= 0 {
+		return exp, 0
+	}
+	bonus = int64(math.Round(float64(exp) * buff.EXPPct))
+	if bonus < 1 {
+		bonus = 1
+	}
+	return exp + bonus, bonus
+}
+
 // --- PvP Duel ---
 
 type DuelStatus string
@@ -73,6 +90,7 @@ type DuelFighter struct {
 	UserID         string
 	Name           string
 	Class          model.ClassID
+	Subclass       model.SubclassID
 	Level          int
 	HP             int
 	MaxHP          int
@@ -85,6 +103,11 @@ type DuelFighter struct {
 	Shield         int
 	Effects        []model.ActiveEffect
 	SkillCooldowns map[string]int
+}
+
+// UnlockedSkills returns all skills currently usable by the fighter (base + chosen subclass).
+func (f *DuelFighter) UnlockedSkills() []model.ClassSkill {
+	return model.UnlockedSkillsWithSubclass(f.Class, f.Subclass, f.Level)
 }
 
 // DuelState manages a turn-based PvP duel between two players.
@@ -125,6 +148,7 @@ func newDuelFighter(p *storage.Player, stats model.EffectiveStats) *DuelFighter 
 		UserID:         p.UserID,
 		Name:           p.Name,
 		Class:          classDef.ID,
+		Subclass:       model.SubclassID(p.Subclass),
 		Level:          p.Level,
 		HP:             stats.MaxHP,
 		MaxHP:          stats.MaxHP,
@@ -209,7 +233,7 @@ func (d *DuelState) ExecuteTurn(actorID, action, skillID string, rng RNG) (finis
 			classDef, _ := model.GetClass(attacker.Class)
 			skillID = classDef.StarterSkill.ID
 		}
-		sk, ok := model.GetSkill(attacker.Class, skillID)
+		sk, ok := model.GetSkillForBuild(attacker.Class, attacker.Subclass, skillID)
 		if !ok || attacker.Level < sk.UnlockLevel {
 			return false, ErrSkillLocked
 		}
@@ -321,6 +345,14 @@ func (d *DuelState) Snapshot() DuelSnapshot {
 	c2 := *d.Opponent
 	c1.Effects = append([]model.ActiveEffect(nil), d.Challenger.Effects...)
 	c2.Effects = append([]model.ActiveEffect(nil), d.Opponent.Effects...)
+	c1.SkillCooldowns = make(map[string]int, len(d.Challenger.SkillCooldowns))
+	for k, v := range d.Challenger.SkillCooldowns {
+		c1.SkillCooldowns[k] = v
+	}
+	c2.SkillCooldowns = make(map[string]int, len(d.Opponent.SkillCooldowns))
+	for k, v := range d.Opponent.SkillCooldowns {
+		c2.SkillCooldowns[k] = v
+	}
 	return DuelSnapshot{
 		ID:         d.ID,
 		Challenger: &c1,
@@ -611,7 +643,10 @@ type TradeState struct {
 	ItemsB    []int64
 	ConfirmA  bool
 	ConfirmB  bool
+	Executing bool
 	Done      bool
+	ChannelID string
+	MessageID string
 	CreatedAt time.Time
 	mu        sync.Mutex
 }
@@ -628,11 +663,36 @@ func NewTradeState(userA, nameA, userB, nameB string) *TradeState {
 	}
 }
 
+// SetMessage records the Discord channel and message ID of the canonical trade embed.
+func (t *TradeState) SetMessage(channelID, messageID string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.ChannelID = channelID
+	t.MessageID = messageID
+}
+
+// GetMessage returns the recorded channel and message ID of the canonical trade embed.
+func (t *TradeState) GetMessage() (channelID, messageID string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.ChannelID, t.MessageID
+}
+
 // MarkDone thread-safely marks the trade as completed.
 func (t *TradeState) MarkDone() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.Executing = false
 	t.Done = true
+}
+
+// AbortExecution releases the execution lock and resets both confirmations after a failed DB swap.
+func (t *TradeState) AbortExecution() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.Executing = false
+	t.ConfirmA = false
+	t.ConfirmB = false
 }
 
 // IsExpired reports whether the trade is completed or older than ttl.
@@ -642,6 +702,9 @@ func (t *TradeState) IsExpired(now time.Time, ttl time.Duration) bool {
 	if t.Done {
 		return true
 	}
+	if t.Executing {
+		return false
+	}
 	return ttl > 0 && now.Sub(t.CreatedAt) > ttl
 }
 
@@ -649,8 +712,8 @@ func (t *TradeState) IsExpired(now time.Time, ttl time.Duration) bool {
 func (t *TradeState) SetGold(userID string, amount int64) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.Done {
-		return errors.New("giao dịch đã kết thúc")
+	if t.Done || t.Executing {
+		return errors.New("giao dịch đã kết thúc hoặc đang được xử lý")
 	}
 	if amount < 0 {
 		return errors.New("số vàng không hợp lệ")
@@ -672,8 +735,8 @@ func (t *TradeState) SetGold(userID string, amount int64) error {
 func (t *TradeState) ToggleItem(userID string, invID int64) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.Done {
-		return errors.New("giao dịch đã kết thúc")
+	if t.Done || t.Executing {
+		return errors.New("giao dịch đã kết thúc hoặc đang được xử lý")
 	}
 	var list *[]int64
 	switch userID {
@@ -698,12 +761,16 @@ func (t *TradeState) ToggleItem(userID string, invID int64) error {
 	return nil
 }
 
-// Confirm marks a participant as confirmed; returns true if both parties have now confirmed.
+// Confirm marks a participant as confirmed; returns true if both parties have now confirmed
+// and atomically claims the execution lock so concurrent confirms cannot execute twice.
 func (t *TradeState) Confirm(userID string) (bothConfirmed bool, err error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.Done {
 		return false, errors.New("giao dịch đã kết thúc")
+	}
+	if t.Executing {
+		return false, errors.New("giao dịch đang được xử lý")
 	}
 	switch userID {
 	case t.UserA:
@@ -713,7 +780,11 @@ func (t *TradeState) Confirm(userID string) (bothConfirmed bool, err error) {
 	default:
 		return false, errors.New("bạn không thuộc giao dịch này")
 	}
-	return t.ConfirmA && t.ConfirmB, nil
+	if t.ConfirmA && t.ConfirmB {
+		t.Executing = true
+		return true, nil
+	}
+	return false, nil
 }
 
 // TradeSnapshot is a lock-free copy of TradeState for UI rendering and DB execution.

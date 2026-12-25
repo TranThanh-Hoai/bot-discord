@@ -236,9 +236,8 @@ func (h *RPGHandler) processBattleTurnWithSkill(
 			h.sessions.End(sessionID)
 		}
 
-		// Copy battle snapshot under lock for safe rendering after lock release.
-		snapshot = *battle
-		snapshot.Log = append([]string(nil), battle.Log...)
+		// Copy battle snapshot deeply under lock for safe rendering after lock release.
+		snapshot = cloneBattleState(battle)
 		return nil
 	})
 	if err != nil {
@@ -246,6 +245,19 @@ func (h *RPGHandler) processBattleTurnWithSkill(
 	}
 
 	return &snapshot, outcomeNote, ended, nil
+}
+
+func cloneBattleState(b *engine.BattleState) engine.BattleState {
+	cp := *b
+	cp.Log = append([]string(nil), b.Log...)
+	cp.MonsterEffects = append([]model.ActiveEffect(nil), b.MonsterEffects...)
+	cp.PlayerEffects = append([]model.ActiveEffect(nil), b.PlayerEffects...)
+	cp.MonsterDrops = append([]model.LootDrop(nil), b.MonsterDrops...)
+	cp.SkillCooldowns = make(map[string]int, len(b.SkillCooldowns))
+	for k, v := range b.SkillCooldowns {
+		cp.SkillCooldowns[k] = v
+	}
+	return cp
 }
 
 func (h *RPGHandler) consumeBestHPPotion(ctx context.Context, userID string, missingHP int) (model.ItemDef, error) {
@@ -298,10 +310,6 @@ func (h *RPGHandler) finalizeBattle(ctx context.Context, battle *engine.BattleSt
 		}
 		h.recordQuestEvent(ctx, battle.PlayerUserID, model.QuestEventHuntWin, 1)
 		h.recordAchievementEvent(ctx, battle.PlayerUserID, model.AchEventHuntWin, 1, false)
-		if refreshed, rErr := h.store.GetPlayer(ctx, battle.PlayerUserID); rErr == nil {
-			h.recordAchievementEvent(ctx, battle.PlayerUserID, model.AchEventLevel, refreshed.Level, true)
-			h.recordAchievementEvent(ctx, battle.PlayerUserID, model.AchEventGold, int(refreshed.Gold), true)
-		}
 		if lvls, pErr := h.store.AddActivePetExp(ctx, battle.PlayerUserID, max(int64(15), battle.MonsterExpReward/3), model.MaxPetLevel, model.PetExpToNextLevel); pErr == nil && lvls > 0 {
 			note += fmt.Sprintf("\n🐾 **Pet đồng hành đã lên +%d cấp!**", lvls)
 		}

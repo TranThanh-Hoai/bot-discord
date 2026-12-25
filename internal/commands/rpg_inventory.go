@@ -212,10 +212,8 @@ func (h *RPGHandler) useOrToggleInventoryItem(ctx context.Context, userID string
 			return "", fmt.Errorf("không thể cập nhật trang bị: %w", err)
 		}
 
-		// Clamp player's current HP/MP if unequipping reduced effective MaxHP/MaxMP.
-		equipped, err := h.store.GetEquippedItems(ctx, userID)
-		if err == nil {
-			newStats := engine.ComputeEffectiveStats(player, equipped)
+		// Clamp player's current HP/MP if unequipping reduced full effective MaxHP/MaxMP (including Pet & Guild).
+		if newStats, _, _, sErr := h.computeFullEffectiveStats(ctx, player); sErr == nil {
 			changed := false
 			if player.HP > newStats.MaxHP {
 				player.HP = newStats.MaxHP
@@ -267,6 +265,7 @@ func (h *RPGHandler) sellInventoryItem(ctx context.Context, userID string, inven
 	if err != nil {
 		return "", fmt.Errorf("bán vật phẩm thất bại: %w", err)
 	}
+	h.recordAchievementEvent(ctx, userID, model.AchEventGold, int(newGold), true)
 	return fmt.Sprintf("💰 Đã bán %s `x%d` nhận **+%d Vàng** (Số dư: `%d Vàng`).", ui.FormatInventoryItemTitle(def, *invItem), qty, def.SellPrice*int64(qty), newGold), nil
 }
 

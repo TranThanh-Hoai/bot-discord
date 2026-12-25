@@ -213,15 +213,41 @@ func (h *RPGHandler) distributeBossRewards(ctx context.Context, boss *engine.Wor
 		if err != nil {
 			continue
 		}
+		expBonus := int64(0)
+		if g, gErr := h.store.GetPlayerGuild(ctx, c.UserID); gErr == nil && g != nil {
+			exp, expBonus = engine.ApplyGuildExpBuff(exp, g.Level)
+		}
 		p.Gold += gold
-		_, _ = engine.ApplyExp(p, exp)
+		levelsGained, _ := engine.ApplyExp(p, exp)
+		if levelsGained > 0 {
+			if newStats, _, _, sErr := h.computeFullEffectiveStats(ctx, p); sErr == nil {
+				p.HP = newStats.MaxHP
+				p.MP = newStats.MaxMP
+			}
+		}
 		_ = h.store.UpdatePlayer(ctx, p)
+
+		h.recordAchievementEvent(ctx, c.UserID, model.AchEventLevel, p.Level, true)
+		h.recordAchievementEvent(ctx, c.UserID, model.AchEventGold, int(p.Gold), true)
+
+		petExp := int64(60)
+		if snap.GuildID > 0 {
+			petExp = 40
+		}
+		petNote := ""
+		if petLvls, pErr := h.store.AddActivePetExp(ctx, c.UserID, petExp, model.MaxPetLevel, model.PetExpToNextLevel); pErr == nil && petLvls > 0 {
+			petNote = fmt.Sprintf(" 🐾*(Pet +%d Lv)*", petLvls)
+		}
 
 		// Bonus rare essence for top contributor or last hit
 		if c.UserID == contribs[0].UserID || c.UserID == snap.LastHitUser {
 			_, _ = h.store.AddItem(ctx, c.UserID, "rare_essence", 1, true, string(model.RarityEpic))
 		}
-		lines = append(lines, fmt.Sprintf("• **%s**: `+%d Vàng`, `+%d EXP`%s", c.Name, gold, exp, lastHitTag))
+		guildTag := ""
+		if expBonus > 0 {
+			guildTag = fmt.Sprintf(" *(+%d Guild)*", expBonus)
+		}
+		lines = append(lines, fmt.Sprintf("• **%s**: `+%d Vàng`, `+%d EXP`%s%s%s", c.Name, gold, exp, guildTag, lastHitTag, petNote))
 	}
 
 	if snap.GuildID > 0 {

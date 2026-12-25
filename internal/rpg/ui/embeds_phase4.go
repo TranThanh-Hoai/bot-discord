@@ -91,33 +91,65 @@ func DuelActiveView(d engine.DuelSnapshot, outcomeNote string, disabled bool) (*
 		Fields:      fields,
 	}
 
-	comps := []discordgo.MessageComponent{
-		discordgo.ActionsRow{
-			Components: []discordgo.MessageComponent{
-				discordgo.Button{
-					Label:    "Đánh",
-					Style:    discordgo.PrimaryButton,
-					Emoji:    &discordgo.ComponentEmoji{Name: "⚔️"},
-					CustomID: interactions.BuildCustomID("rpg", "duel", "attack", d.ID),
-					Disabled: disabled,
+	var comps []discordgo.MessageComponent
+	if d.Status == engine.DuelActive && !disabled {
+		activeFighter := d.Challenger
+		if d.TurnUserID == d.Opponent.UserID {
+			activeFighter = d.Opponent
+		}
+		skills := activeFighter.UnlockedSkills()
+		if len(skills) > 1 {
+			options := make([]discordgo.SelectMenuOption, 0, len(skills))
+			for _, sk := range skills {
+				cd := activeFighter.SkillCooldowns[sk.ID]
+				label := fmt.Sprintf("%s (%d MP)", sk.Name, sk.MPCost)
+				if cd > 0 {
+					label = fmt.Sprintf("%s [CD:%d]", sk.Name, cd)
+				}
+				options = append(options, discordgo.SelectMenuOption{
+					Label:       truncateRune(label, 95),
+					Value:       sk.ID,
+					Description: truncateRune(sk.Description, 95),
+					Emoji:       &discordgo.ComponentEmoji{Name: "✨"},
+				})
+			}
+			comps = append(comps, discordgo.ActionsRow{
+				Components: []discordgo.MessageComponent{
+					discordgo.SelectMenu{
+						MenuType:    discordgo.StringSelectMenu,
+						CustomID:    interactions.BuildCustomID("rpg", "duel", "useskill", d.ID),
+						Placeholder: fmt.Sprintf("Chọn kỹ năng của %s...", activeFighter.Name),
+						Options:     options,
+					},
 				},
-				discordgo.Button{
-					Label:    "Kỹ năng",
-					Style:    discordgo.SuccessButton,
-					Emoji:    &discordgo.ComponentEmoji{Name: "✨"},
-					CustomID: interactions.BuildCustomID("rpg", "duel", "skill", d.ID),
-					Disabled: disabled,
-				},
-				discordgo.Button{
-					Label:    "Đầu hàng",
-					Style:    discordgo.DangerButton,
-					Emoji:    &discordgo.ComponentEmoji{Name: "🏳️"},
-					CustomID: interactions.BuildCustomID("rpg", "duel", "forfeit", d.ID),
-					Disabled: disabled,
-				},
+			})
+		}
+	}
+	comps = append(comps, discordgo.ActionsRow{
+		Components: []discordgo.MessageComponent{
+			discordgo.Button{
+				Label:    "Đánh",
+				Style:    discordgo.PrimaryButton,
+				Emoji:    &discordgo.ComponentEmoji{Name: "⚔️"},
+				CustomID: interactions.BuildCustomID("rpg", "duel", "attack", d.ID),
+				Disabled: disabled,
+			},
+			discordgo.Button{
+				Label:    "Kỹ năng",
+				Style:    discordgo.SuccessButton,
+				Emoji:    &discordgo.ComponentEmoji{Name: "✨"},
+				CustomID: interactions.BuildCustomID("rpg", "duel", "skill", d.ID),
+				Disabled: disabled,
+			},
+			discordgo.Button{
+				Label:    "Đầu hàng",
+				Style:    discordgo.DangerButton,
+				Emoji:    &discordgo.ComponentEmoji{Name: "🏳️"},
+				CustomID: interactions.BuildCustomID("rpg", "duel", "forfeit", d.ID),
+				Disabled: disabled,
 			},
 		},
-	}
+	})
 	return embed, comps
 }
 
@@ -271,13 +303,14 @@ func TradeView(t engine.TradeSnapshot, itemLabelsA, itemLabelsB []string, notice
 
 // LeaderboardEntry represents one row on the /leaderboard embed.
 type LeaderboardEntry struct {
-	Name       string
-	Class      string
-	Level      int
-	Gold       int64
-	Power      int
-	TowerFloor int
-	DuelWins   int
+	Name        string
+	Class       string
+	ActiveTitle string
+	Level       int
+	Gold        int64
+	Power       int
+	TowerFloor  int
+	DuelWins    int
 }
 
 // LeaderboardView renders the server-wide leaderboard with a category switcher Select Menu.
@@ -311,7 +344,11 @@ func LeaderboardView(category string, entries []LeaderboardEntry) (*discordgo.Me
 		case "tower":
 			metric = fmt.Sprintf("Tầng %d", e.TowerFloor)
 		}
-		lines = append(lines, fmt.Sprintf("%s **%s** (`%s`) — **%s**", rank, e.Name, e.Class, metric))
+		titleTag := ""
+		if e.ActiveTitle != "" {
+			titleTag = fmt.Sprintf(" *「%s」*", e.ActiveTitle)
+		}
+		lines = append(lines, fmt.Sprintf("%s **%s**%s (`%s`) — **%s**", rank, e.Name, titleTag, e.Class, metric))
 	}
 	if len(lines) == 0 {
 		lines = append(lines, "_Chưa có dữ liệu xếp hạng._")

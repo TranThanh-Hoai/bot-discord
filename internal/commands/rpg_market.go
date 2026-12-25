@@ -404,6 +404,9 @@ func (h *RPGHandler) buyMarketListing(ctx context.Context, buyerID string, listi
 	if err != nil {
 		return "", fmt.Errorf("mua hàng thất bại: %w", err)
 	}
+	if seller, sErr := h.store.GetPlayer(ctx, ml.SellerID); sErr == nil {
+		h.recordAchievementEvent(ctx, ml.SellerID, model.AchEventGold, int(seller.Gold), true)
+	}
 	return fmt.Sprintf("🎉 Đã mua thành công đơn **#%d** (%s) với giá **%d Vàng**! *(Người bán nhận `%d`, thuế 5%%: `%d`)*", ml.ID, formatMarketItemTitle(*ml), ml.Price, proceeds, tax), nil
 }
 

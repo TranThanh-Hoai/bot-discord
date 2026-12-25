@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"bot-discord/internal/interactions"
 	"bot-discord/internal/rpg/engine"
@@ -13,7 +14,11 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-const duelGoldReward int64 = 40
+const (
+	duelGoldReward         int64 = 40
+	minDuelTurnsForReward        = 3
+	duelPairRewardCooldown       = 10 * time.Minute
+)
 
 func (h *RPGHandler) cmdDuel() Command {
 	return Command{
@@ -132,29 +137,30 @@ func (h *RPGHandler) handleDuelInteraction(s *discordgo.Session, i *discordgo.In
 		h.socialMu.Unlock()
 		embed, comps := ui.DuelActiveView(duel.Snapshot(), "", true)
 		h.updateMessage(s, i, embed, comps)
-	case "attack", "skill", "forfeit":
-		finished, err := duel.ExecuteTurn(user.ID, action, "", h.rng)
+	case "attack", "skill", "useskill", "forfeit":
+		skillID := ""
+		if action == "useskill" && len(i.MessageComponentData().Values) > 0 {
+			skillID = i.MessageComponentData().Values[0]
+		}
+		finished, err := duel.ExecuteTurn(user.ID, action, skillID, h.rng)
 		if err != nil {
-			h.respondEphemeral(s, i, "⚠️ "+err.Error())
+			switch {
+			case errors.Is(err, engine.ErrInsufficientMP):
+				h.respondEphemeral(s, i, "💙 Bạn không đủ MP để tung kỹ năng!")
+			case errors.Is(err, engine.ErrSkillOnCooldown):
+				h.respondEphemeral(s, i, "⏳ Kỹ năng đang hồi chiêu! Hãy chọn kỹ năng khác hoặc đánh thường.")
+			case errors.Is(err, engine.ErrSkillLocked):
+				h.respondEphemeral(s, i, "🔒 Kỹ năng này chưa mở khóa hoặc không thuộc nhánh nghề của bạn!")
+			default:
+				h.respondEphemeral(s, i, "⚠️ "+err.Error())
+			}
 			return
 		}
 		outcomeNote := ""
 		if finished {
 			ctx, cancel := context.WithTimeout(context.Background(), rpgRequestTimeout)
 			defer cancel()
-			snap := duel.Snapshot()
-			if err := h.store.RecordDuelResult(ctx, snap.WinnerID, snap.LoserID, duelGoldReward); err != nil {
-				h.log.Error("duel: record result failed", "error", err)
-			}
-			h.recordQuestEvent(ctx, snap.WinnerID, model.QuestEventDuelPlay, 1)
-			h.recordQuestEvent(ctx, snap.LoserID, model.QuestEventDuelPlay, 1)
-			h.recordAchievementEvent(ctx, snap.WinnerID, model.AchEventDuelWin, 1, false)
-
-			winnerName := snap.Challenger.Name
-			if snap.WinnerID == snap.Opponent.UserID {
-				winnerName = snap.Opponent.Name
-			}
-			outcomeNote = fmt.Sprintf("🏆 **%s** giành chiến thắng và nhận **+%d Vàng** danh dự!", winnerName, duelGoldReward)
+			outcomeNote = h.finalizeDuelOutcome(ctx, duel.Snapshot())
 
 			h.socialMu.Lock()
 			delete(h.duels, duelID)
@@ -163,4 +169,44 @@ func (h *RPGHandler) handleDuelInteraction(s *discordgo.Session, i *discordgo.In
 		embed, comps := ui.DuelActiveView(duel.Snapshot(), outcomeNote, finished)
 		h.updateMessage(s, i, embed, comps)
 	}
+}
+
+func duelPairCooldownKey(idA, idB string) string {
+	if idA > idB {
+		idA, idB = idB, idA
+	}
+	return "duelpair:" + idA + ":" + idB
+}
+
+func (h *RPGHandler) finalizeDuelOutcome(ctx context.Context, snap engine.DuelSnapshot) string {
+	winnerName := snap.Challenger.Name
+	if snap.WinnerID == snap.Opponent.UserID {
+		winnerName = snap.Opponent.Name
+	}
+
+	if snap.Turn < minDuelTurnsForReward {
+		return fmt.Sprintf("🏳️ **%s** chiến thắng do đối thủ đầu hàng sớm (chưa đủ %d lượt → không tính thưởng Vàng/thành tích PvP).", winnerName, minDuelTurnsForReward)
+	}
+
+	pairKey := duelPairCooldownKey(snap.WinnerID, snap.LoserID)
+	rem, acquired, err := h.store.TryAcquireCooldown(ctx, pairKey, "duel_reward", duelPairRewardCooldown, h.now())
+	if err != nil {
+		h.log.Error("duel: check reward cooldown failed", "error", err)
+		return fmt.Sprintf("🏆 **%s** giành chiến thắng!", winnerName)
+	}
+	if !acquired {
+		return fmt.Sprintf("🏆 **%s** giành chiến thắng! *(Trận giao hữu — chờ **%s** để nhận thưởng lại với đối thủ này)*", winnerName, formatRemainingDuration(rem))
+	}
+
+	if err := h.store.RecordDuelResult(ctx, snap.WinnerID, snap.LoserID, duelGoldReward); err != nil {
+		h.log.Error("duel: record result failed", "error", err)
+	}
+	h.recordQuestEvent(ctx, snap.WinnerID, model.QuestEventDuelPlay, 1)
+	h.recordQuestEvent(ctx, snap.LoserID, model.QuestEventDuelPlay, 1)
+	h.recordAchievementEvent(ctx, snap.WinnerID, model.AchEventDuelWin, 1, false)
+	if w, err := h.store.GetPlayer(ctx, snap.WinnerID); err == nil {
+		h.recordAchievementEvent(ctx, snap.WinnerID, model.AchEventGold, int(w.Gold), true)
+	}
+
+	return fmt.Sprintf("🏆 **%s** giành chiến thắng và nhận **+%d Vàng** danh dự!", winnerName, duelGoldReward)
 }
