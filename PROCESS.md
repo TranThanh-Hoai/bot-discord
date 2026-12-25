@@ -1,8 +1,8 @@
 # PROCESS.md — Theo Dõi Tiến Độ Triển Khai
 
 - **Branch hiện tại:** `feat/rpg-phase-4`
-- **Giai đoạn đang thực hiện:** Đã hoàn thành toàn bộ Giai đoạn 1 → 4
-- **Cập nhật gần nhất:** 2026-12-24
+- **Giai đoạn đang thực hiện:** Hoàn thành Giai đoạn 1 → 4.5 (chuẩn bị merge `main`)
+- **Cập nhật gần nhất:** 2026-12-25
 
 ---
 
@@ -13,6 +13,8 @@
 | Giai đoạn 2 | MVP chơi được ngay (Core RPG Loop) | ✅ Hoàn thành |
 | Giai đoạn 3 | Chiều sâu RPG (Progression & Build) | ✅ Hoàn thành |
 | Giai đoạn 4 | Tương tác cộng đồng (Multiplayer & Social) | ✅ Hoàn thành |
+| Giai đoạn 4.5 | Polish, Vá lỗ hổng & Merge `main` | ✅ Hoàn thành |
+| Giai đoạn 5 | Endgame & Giữ chân người chơi | ⏳ Sắp triển khai |
 
 ---
 
@@ -56,7 +58,18 @@
 
 ---
 
+### Giai đoạn 4.5 — Polish & Vá Lỗ Hổng Gameplay
+- [x] Bán đồ (`SellItemTx`) & phân giải trang bị thừa (`SalvageItemTx`) trong `/inventory`.
+- [x] Tạm khóa `/boss spawn` thủ công để chống farm.
+- [x] Thêm lệnh `/help`, mua nhanh `x1/x5/x10` tại `/shop`, chọn `zone` trong `/hunt`.
+- [x] Bổ sung `/guild kick`, `/guild transfer`, `/guild upgrade` (tiêu quỹ hội đổi EXP).
+- [x] Dọn dẹp RAM định kỳ cho `duels`/`trades`/`guildBosses` hết hạn & fix race `trade.MarkDone()`.
+- [x] Cập nhật `README.md`, `PLAN.md`, `PROCESS.md`, `AGENT.md` + test `rpg_phase45_test.go`.
+
+---
+
 ## Nhật ký thay đổi (Changelog)
+- **2026-12-25 (`feat/rpg-phase-4` → `main`):** Hoàn tất Giai đoạn 4.5 — bổ sung bán/phân giải `/inventory`, tạm khóa `/boss spawn`, thêm `/help`, mua nhiều `/shop`, lọc khu vực `/hunt`, quản trị/tiêu quỹ `/guild`, cleanup RAM TTL & fix race `TradeState`, cập nhật toàn bộ tài liệu và lên kế hoạch Phase 5.
 - **2026-12-24 (`feat/rpg-phase-4`):** Hoàn tất Giai đoạn 4 — migration v3 (`duel_wins`/`duel_losses`, `guilds`, `guild_members`), `social_repo.go`, multiplayer engine (`DuelState`, `WorldBossState`, `TradeState`, `CombatPower`, `GuildBuff`), UI Phase 4, và 5 lệnh cộng đồng (`/duel`, `/boss`, `/trade`, `/leaderboard`, `/guild`) kèm world boss scheduler & test tích hợp.
 - **2026-12-24 (`feat/rpg-phase-3`):** Hoàn tất Giai đoạn 3 — migration v2 (`tower_floor`, `stamina_updated_at`, `player_quests`), độ hiếm + substats (`metadata_json`), 4 kỹ năng/Class + status effects (`Stun`/`Poison`/`Burn`/`Shield`/`Lifesteal`), hồi phục Stamina thụ động, và 3 lệnh `/upgrade`, `/dungeon`, `/quest`.
 - **2026-12-24 (`feat/rpg-phase-2`):** Hoàn tất Giai đoạn 2 — xây dựng domain models (`model`), combat/progression engine (`engine`), inventory repository (`inventory_repo.go`), UI Embed/Component builders (`ui`), và 6 lệnh RPG tương tác (`/start`, `/profile`, `/hunt`, `/inventory`, `/shop`, `/daily`) tích hợp vào `Bot` kèm unit/integration/concurrency tests.

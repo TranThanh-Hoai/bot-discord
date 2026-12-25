@@ -463,6 +463,129 @@ func (s *Store) UpgradeItemTx(
 	return remainingGold, nil
 }
 
+// ErrItemEquipped is returned when attempting to sell, salvage, or list an equipped item.
+var ErrItemEquipped = errors.New("item is currently equipped")
+
+// SellItemTx atomically removes qty of an unequipped inventory item and adds qty*unitPrice gold to the player.
+func (s *Store) SellItemTx(
+	ctx context.Context,
+	userID string,
+	inventoryID int64,
+	qty int,
+	unitPrice int64,
+) (newGold int64, err error) {
+	if qty <= 0 {
+		return 0, fmt.Errorf("quantity must be positive, got %d", qty)
+	}
+	if unitPrice < 0 {
+		return 0, fmt.Errorf("unitPrice must not be negative, got %d", unitPrice)
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("begin sell tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var currentQty int
+	var equipped int
+	err = tx.QueryRowContext(
+		ctx,
+		`SELECT quantity, equipped FROM inventory_items WHERE id = ? AND user_id = ?`,
+		inventoryID, userID,
+	).Scan(&currentQty, &equipped)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	if err != nil {
+		return 0, fmt.Errorf("query item for sell %d: %w", inventoryID, err)
+	}
+	if equipped != 0 {
+		return 0, ErrItemEquipped
+	}
+	if currentQty < qty {
+		return 0, ErrInsufficientQuantity
+	}
+
+	if currentQty == qty {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM inventory_items WHERE id = ? AND user_id = ?`, inventoryID, userID); err != nil {
+			return 0, fmt.Errorf("delete sold item %d: %w", inventoryID, err)
+		}
+	} else {
+		if _, err := tx.ExecContext(ctx, `UPDATE inventory_items SET quantity = quantity - ? WHERE id = ? AND user_id = ?`, qty, inventoryID, userID); err != nil {
+			return 0, fmt.Errorf("decrement sold item %d: %w", inventoryID, err)
+		}
+	}
+
+	totalGain := unitPrice * int64(qty)
+	if _, err := tx.ExecContext(
+		ctx,
+		`UPDATE players SET gold = gold + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`,
+		totalGain, userID,
+	); err != nil {
+		return 0, fmt.Errorf("credit sell gold: %w", err)
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT gold FROM players WHERE user_id = ?`, userID).Scan(&newGold); err != nil {
+		return 0, fmt.Errorf("read updated gold: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit sell tx: %w", err)
+	}
+	return newGold, nil
+}
+
+// SalvageItemTx atomically deletes an unequipped equipment item and grants reward materials.
+func (s *Store) SalvageItemTx(
+	ctx context.Context,
+	userID string,
+	inventoryID int64,
+	rewards map[string]int,
+) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin salvage tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var equipped int
+	err = tx.QueryRowContext(
+		ctx,
+		`SELECT equipped FROM inventory_items WHERE id = ? AND user_id = ?`,
+		inventoryID, userID,
+	).Scan(&equipped)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("query item for salvage %d: %w", inventoryID, err)
+	}
+	if equipped != 0 {
+		return ErrItemEquipped
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM inventory_items WHERE id = ? AND user_id = ?`, inventoryID, userID); err != nil {
+		return fmt.Errorf("delete salvaged item %d: %w", inventoryID, err)
+	}
+
+	for matID, qty := range rewards {
+		if qty <= 0 {
+			continue
+		}
+		rarity := "common"
+		if matID == "rare_essence" {
+			rarity = "epic"
+		} else if matID == "protection_scroll" {
+			rarity = "rare"
+		}
+		if _, err := addItemTx(ctx, tx, userID, matID, qty, true, rarity, "{}"); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
 func consumeItemTx(ctx context.Context, tx *sql.Tx, userID, itemID string, qty int) error {
 	var rowID int64
 	var currentQty int

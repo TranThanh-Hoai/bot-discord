@@ -33,7 +33,8 @@ internal/
     rpg_boss.go               # /boss (World Boss toàn server + scheduler tự động)
     rpg_trade.go              # /trade @user (giao dịch 2 chiều an toàn)
     rpg_leaderboard.go        # /leaderboard (Level, Power, Gold, Tower)
-    rpg_guild.go              # /guild (lập hội, quỹ, buff chung, phụ bản tổ đội)
+    rpg_guild.go              # /guild (lập hội, quỹ, buff chung, raid, kick/transfer/upgrade)
+    rpg_help.go               # /help (hướng dẫn chơi & tổng hợp lệnh RPG)
   interactions/
     router.go                 # Router cho Button/SelectMenu/Modal (exact & longest-prefix match)
   storage/

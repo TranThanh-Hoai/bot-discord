@@ -67,6 +67,30 @@ func (h *RPGHandler) cmdGuild() Command {
 					Name:        "raid",
 					Description: "Mở hoặc tham gia Phụ Bản Tổ Đội (Guild Raid Boss)",
 				},
+				{
+					Type:        discordgo.ApplicationCommandOptionSubCommand,
+					Name:        "kick",
+					Description: "[Chủ hội] Đuổi một thành viên khỏi Guild",
+					Options: []*discordgo.ApplicationCommandOption{
+						{Type: discordgo.ApplicationCommandOptionUser, Name: "member", Description: "Thành viên cần đuổi", Required: true},
+					},
+				},
+				{
+					Type:        discordgo.ApplicationCommandOptionSubCommand,
+					Name:        "transfer",
+					Description: "[Chủ hội] Chuyển quyền chủ hội cho thành viên khác",
+					Options: []*discordgo.ApplicationCommandOption{
+						{Type: discordgo.ApplicationCommandOptionUser, Name: "member", Description: "Chủ hội mới", Required: true},
+					},
+				},
+				{
+					Type:        discordgo.ApplicationCommandOptionSubCommand,
+					Name:        "upgrade",
+					Description: "[Chủ hội] Tiêu Quỹ hội để tăng EXP/Cấp độ Guild",
+					Options: []*discordgo.ApplicationCommandOption{
+						{Type: discordgo.ApplicationCommandOptionInteger, Name: "amount", Description: "Số vàng quỹ muốn dùng (10 vàng = 5 EXP)", Required: true},
+					},
+				},
 			},
 		},
 		Execute: func(s *discordgo.Session, i *discordgo.InteractionCreate) {
@@ -212,6 +236,81 @@ func (h *RPGHandler) cmdGuild() Command {
 				h.socialMu.Unlock()
 				embed, comps := ui.WorldBossView(boss.Snapshot(), boss.TopContributors(), fmt.Sprintf("Phụ bản tổ đội của Guild **%s**!", g.Name))
 				h.respondEmbed(s, i, embed, comps)
+
+			case "kick":
+				var target *discordgo.User
+				for _, o := range subOpt.Options {
+					if o.Name == "member" {
+						target = o.UserValue(s)
+					}
+				}
+				if target == nil {
+					h.respondEphemeral(s, i, "Vui lòng chọn thành viên hợp lệ.")
+					return
+				}
+				if err := h.store.KickGuildMember(ctx, user.ID, target.ID); err != nil {
+					switch {
+					case errors.Is(err, storage.ErrNotGuildLeader):
+						h.respondEphemeral(s, i, "Chỉ chủ hội mới có quyền đuổi thành viên!")
+					case errors.Is(err, storage.ErrCannotKickLeader):
+						h.respondEphemeral(s, i, "Không thể đuổi chủ hội!")
+					default:
+						h.respondEphemeral(s, i, "Thành viên không thuộc Guild của bạn.")
+					}
+					return
+				}
+				h.respondEphemeral(s, i, fmt.Sprintf("👢 Đã đuổi <@%s> khỏi Guild.", target.ID))
+
+			case "transfer":
+				var target *discordgo.User
+				for _, o := range subOpt.Options {
+					if o.Name == "member" {
+						target = o.UserValue(s)
+					}
+				}
+				if target == nil {
+					h.respondEphemeral(s, i, "Vui lòng chọn thành viên hợp lệ.")
+					return
+				}
+				if err := h.store.TransferGuildLeader(ctx, user.ID, target.ID); err != nil {
+					if errors.Is(err, storage.ErrNotGuildLeader) {
+						h.respondEphemeral(s, i, "Chỉ chủ hội hiện tại mới có quyền chuyển nhượng!")
+						return
+					}
+					h.respondEphemeral(s, i, "Không thể chuyển chủ hội (người nhận phải cùng Guild).")
+					return
+				}
+				h.respondEphemeral(s, i, fmt.Sprintf("👑 Đã chuyển quyền chủ hội cho <@%s>!", target.ID))
+
+			case "upgrade":
+				var amount int64
+				for _, o := range subOpt.Options {
+					if o.Name == "amount" {
+						amount = o.IntValue()
+					}
+				}
+				if amount < 10 {
+					h.respondEphemeral(s, i, "Số vàng quỹ tối thiểu là **10 Vàng**.")
+					return
+				}
+				gainedExp := amount / 2
+				g, lvls, err := h.store.SpendGuildFund(ctx, user.ID, amount, gainedExp)
+				if err != nil {
+					switch {
+					case errors.Is(err, storage.ErrNotGuildLeader):
+						h.respondEphemeral(s, i, "Chỉ chủ hội mới có quyền dùng Quỹ Guild!")
+					case errors.Is(err, storage.ErrInsufficientGold):
+						h.respondEphemeral(s, i, "Quỹ Guild không đủ vàng!")
+					default:
+						h.respondEphemeral(s, i, "❌ "+err.Error())
+					}
+					return
+				}
+				msg := fmt.Sprintf("🏰 Đã dùng **%d Quỹ** → **+%d EXP Guild** (Quỹ còn: `%d`, Lv.%d).", amount, gainedExp, g.Fund, g.Level)
+				if lvls > 0 {
+					msg += fmt.Sprintf("\n🎉 **Guild đã thăng cấp lên Lv.%d**!", g.Level)
+				}
+				h.respondEphemeral(s, i, msg)
 			}
 		},
 	}

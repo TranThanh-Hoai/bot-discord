@@ -104,7 +104,10 @@ func (h *RPGHandler) handleDuelInteraction(s *discordgo.Session, i *discordgo.In
 	h.socialMu.RLock()
 	duel, ok := h.duels[duelID]
 	h.socialMu.RUnlock()
-	if !ok {
+	if !ok || duel.IsExpired(h.now(), socialSessionTTL) {
+		h.socialMu.Lock()
+		delete(h.duels, duelID)
+		h.socialMu.Unlock()
 		h.respondEphemeral(s, i, "⌛ Lời thách đấu này đã hết hạn hoặc kết thúc.")
 		return
 	}

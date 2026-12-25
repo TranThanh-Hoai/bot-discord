@@ -46,13 +46,8 @@ func (h *RPGHandler) cmdBoss() Command {
 
 			switch sub {
 			case "spawn":
-				boss, spawned := h.spawnGlobalWorldBoss()
-				note := "World Boss đã xuất hiện! Cả server cùng bấm nút tấn công!"
-				if !spawned {
-					note = "World Boss hiện vẫn đang còn sống!"
-				}
-				embed, comps := ui.WorldBossView(boss.Snapshot(), boss.TopContributors(), note)
-				h.respondEmbed(s, i, embed, comps)
+				h.respondEphemeral(s, i, "🔒 Lệnh `/boss spawn` hiện đang **tạm khóa** để cân bằng sự kiện. World Boss sẽ tự động xuất hiện theo lịch của server!")
+				return
 			default:
 				h.socialMu.RLock()
 				boss := h.worldBoss

@@ -54,8 +54,9 @@ func (h *RPGHandler) handleShopInteraction(s *discordgo.Session, i *discordgo.In
 	data := i.MessageComponentData()
 	parts := interactions.ParseCustomID(data.CustomID)
 	// Expected:
-	// - rpg:shop:page:<userID>:<dir>:<page>
-	// - rpg:shop:buy:<userID>:<page>
+	// - rpg:shop:page:<userID>:<dir>:<page>[:<qty>]
+	// - rpg:shop:qty:<userID>:<qty>:<page>
+	// - rpg:shop:buy:<userID>:<page>[:<qty>]
 	if len(parts) < 5 {
 		h.respondEphemeral(s, i, "Tương tác cửa hàng không hợp lệ.")
 		return
@@ -72,6 +73,7 @@ func (h *RPGHandler) handleShopInteraction(s *discordgo.Session, i *discordgo.In
 	defer cancel()
 
 	page := 1
+	qty := 1
 	notice := ""
 
 	switch op {
@@ -81,9 +83,28 @@ func (h *RPGHandler) handleShopInteraction(s *discordgo.Session, i *discordgo.In
 				page = p
 			}
 		}
+		if len(parts) >= 7 {
+			if q, err := strconv.Atoi(parts[6]); err == nil {
+				qty = q
+			}
+		}
+	case "qty":
+		if q, err := strconv.Atoi(parts[4]); err == nil {
+			qty = q
+		}
+		if len(parts) >= 6 {
+			if p, err := strconv.Atoi(parts[5]); err == nil {
+				page = p
+			}
+		}
 	case "buy":
 		if p, err := strconv.Atoi(parts[4]); err == nil {
 			page = p
+		}
+		if len(parts) >= 6 {
+			if q, err := strconv.Atoi(parts[5]); err == nil {
+				qty = q
+			}
 		}
 		if len(data.Values) == 0 {
 			h.respondEphemeral(s, i, "Vui lòng chọn vật phẩm muốn mua.")
@@ -94,7 +115,7 @@ func (h *RPGHandler) handleShopInteraction(s *discordgo.Session, i *discordgo.In
 			return
 		}
 		var err error
-		notice, err = h.buyShopItem(ctx, user.ID, data.Values[0])
+		notice, err = h.buyShopItemQty(ctx, user.ID, data.Values[0], qty)
 		if err != nil {
 			notice = err.Error()
 		}
@@ -108,19 +129,30 @@ func (h *RPGHandler) handleShopInteraction(s *discordgo.Session, i *discordgo.In
 		return
 	}
 
-	embed, comps := ui.ShopView(user.ID, player, model.ShopItems(), page, notice)
+	embed, comps := ui.ShopViewWithQty(user.ID, player, model.ShopItems(), page, qty, notice)
 	h.updateMessage(s, i, embed, comps)
 }
 
 func (h *RPGHandler) buyShopItem(ctx context.Context, userID, itemID string) (string, error) {
+	return h.buyShopItemQty(ctx, userID, itemID, 1)
+}
+
+func (h *RPGHandler) buyShopItemQty(ctx context.Context, userID, itemID string, qty int) (string, error) {
 	item, ok := model.GetItem(itemID)
 	if !ok || !item.ShopListed {
 		return "", errors.New("❌ Vật phẩm này không được bán trong cửa hàng.")
 	}
+	if qty <= 0 {
+		qty = 1
+	}
+	if !item.Stackable {
+		qty = 1
+	}
+	totalCost := item.BuyPrice * int64(qty)
 
-	newGold, err := h.store.BuyItem(ctx, userID, item.ID, 1, item.BuyPrice, item.Stackable, string(item.Rarity))
+	newGold, err := h.store.BuyItem(ctx, userID, item.ID, qty, totalCost, item.Stackable, string(item.Rarity))
 	if errors.Is(err, storage.ErrInsufficientGold) {
-		return "", fmt.Errorf("❌ Không đủ vàng để mua %s **%s** (cần **%d Vàng**, bạn hiện có **%d Vàng**).", item.Emoji, item.Name, item.BuyPrice, newGold)
+		return "", fmt.Errorf("❌ Không đủ vàng để mua %s **%s** x%d (cần **%d Vàng**, bạn hiện có **%d Vàng**).", item.Emoji, item.Name, qty, totalCost, newGold)
 	}
 	if errors.Is(err, storage.ErrNotFound) {
 		return "", errors.New("❌ Bạn chưa có nhân vật! Hãy dùng `/start`.")
@@ -130,5 +162,5 @@ func (h *RPGHandler) buyShopItem(ctx context.Context, userID, itemID string) (st
 	}
 
 	h.recordQuestEvent(ctx, userID, model.QuestEventShopBuy, 1)
-	return fmt.Sprintf("✅ Đã mua %s **%s** với giá **%d Vàng**! Số dư còn lại: **%d Vàng**.", item.Emoji, item.Name, item.BuyPrice, newGold), nil
+	return fmt.Sprintf("✅ Đã mua %s **%s** `x%d` với giá **%d Vàng**! Số dư còn lại: **%d Vàng**.", item.Emoji, item.Name, qty, totalCost, newGold), nil
 }

@@ -335,6 +335,16 @@ func (d *DuelState) Snapshot() DuelSnapshot {
 	}
 }
 
+// IsExpired reports whether the duel has exceeded ttl or is already finished/declined.
+func (d *DuelState) IsExpired(now time.Time, ttl time.Duration) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.Status == DuelFinished || d.Status == DuelDeclined {
+		return true
+	}
+	return ttl > 0 && now.Sub(d.CreatedAt) > ttl
+}
+
 func absorbDuelShield(f *DuelFighter, dmg *int) int {
 	if f.Shield <= 0 {
 		return 0
@@ -590,30 +600,49 @@ func (wb *WorldBossState) Snapshot() WorldBossSnapshot {
 
 // TradeState tracks a two-party trade offer with dual confirmation (anti-scam).
 type TradeState struct {
-	ID       string
-	UserA    string
-	NameA    string
-	UserB    string
-	NameB    string
-	GoldA    int64
-	GoldB    int64
-	ItemsA   []int64
-	ItemsB   []int64
-	ConfirmA bool
-	ConfirmB bool
-	Done     bool
-	mu       sync.Mutex
+	ID        string
+	UserA     string
+	NameA     string
+	UserB     string
+	NameB     string
+	GoldA     int64
+	GoldB     int64
+	ItemsA    []int64
+	ItemsB    []int64
+	ConfirmA  bool
+	ConfirmB  bool
+	Done      bool
+	CreatedAt time.Time
+	mu        sync.Mutex
 }
 
 // NewTradeState creates a fresh trade session between A and B.
 func NewTradeState(userA, nameA, userB, nameB string) *TradeState {
 	return &TradeState{
-		ID:    randomHexID(6),
-		UserA: userA,
-		NameA: nameA,
-		UserB: userB,
-		NameB: nameB,
+		ID:        randomHexID(6),
+		UserA:     userA,
+		NameA:     nameA,
+		UserB:     userB,
+		NameB:     nameB,
+		CreatedAt: time.Now().UTC(),
 	}
+}
+
+// MarkDone thread-safely marks the trade as completed.
+func (t *TradeState) MarkDone() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.Done = true
+}
+
+// IsExpired reports whether the trade is completed or older than ttl.
+func (t *TradeState) IsExpired(now time.Time, ttl time.Duration) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.Done {
+		return true
+	}
+	return ttl > 0 && now.Sub(t.CreatedAt) > ttl
 }
 
 // SetGold updates a participant's gold offer and resets both confirmations.

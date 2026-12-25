@@ -1,36 +1,65 @@
-# bot-discord
+# bot-discord — Discord RPG Bot (Go)
 
-Bot Discord viết bằng Go (`discordgo`) kết hợp Python AI/Search worker (`scripts/job_search/`) để săn tin tuyển dụng **Intern / Fresher IT** và báo tin hằng ngày về Discord.
+Bot Discord game nhập vai (RPG) viết bằng **Go** (`discordgo`) + **SQLite** pure-Go (`modernc.org/sqlite`), tương tác mượt qua Slash Commands kết hợp **Buttons / Select Menus / Modals**.
+
+## Tính năng chính
+
+- **Khởi đầu & Nhân vật:** Chọn 1 trong 4 Class (`Warrior`, `Mage`, `Assassin`, `Archer`), xem hồ sơ `/profile` trực quan với thanh HP/MP/EXP/Stamina, hồi Stamina thụ động.
+- **Chiến đấu & Leo Tháp:** Săn quái theo lượt (`/hunt [zone]`), 4 kỹ năng/Class mở khóa theo cấp, hiệu ứng trạng thái (`Choáng`, `Độc`, `Thiêu đốt`, `Khiên`, `Hút máu`), leo Tháp Roguelike (`/dungeon`).
+- **Trang bị & Kinh tế:** Độ hiếm 5 bậc (`Common` → `Legendary`) + substats ngẫu nhiên, cường hóa `+1..+10` (`/upgrade`), bán & phân giải đồ (`/inventory`), mua số lượng `x1/x5/x10` (`/shop`), điểm danh streak (`/daily`), nhiệm vụ ngày/tuần (`/quest`).
+- **Cộng đồng & Tổ đội:** PvP theo lượt (`/duel`), World Boss tự động theo lịch (`/boss status`), giao dịch an toàn 2 chiều (`/trade`), bảng xếp hạng (`/leaderboard`), hệ thống Guild đầy đủ (`/guild`).
 
 ## Cấu trúc thư mục
 
-- `cmd/bot/`: Entry point của ứng dụng (`main.go`).
-- `internal/bot/`: Khởi tạo Discord session, command registry và bộ lập lịch báo tin hằng ngày.
-- `internal/commands/`: Slash commands (`/ping`, `/scan`, `/jobs`, `/stats`).
-- `internal/config/`: Đọc và validate biến môi trường từ `.env`.
-- `internal/handlers/`: Xử lý các sự kiện từ Discord Gateway (`Ready`, `InteractionCreate`).
-- `internal/services/`: `JobSearchService` kết nối Go bot với Python worker và dựng Discord Embed.
-- `scripts/job_search/`: Python worker thu thập Google Alerts RSS & Search API, lọc trùng SQLite (`jobs.db`) và tóm tắt JD bằng Gemini / OpenAI.
+- `cmd/bot/`: Entry point (`main.go`).
+- `internal/bot/`: Khởi tạo Discord session, SQLite store, router, cooldown, session và background schedulers.
+- `internal/commands/`: Slash commands RPG (`/help`, `/start`, `/profile`, `/hunt`, `/inventory`, `/shop`, `/daily`, `/upgrade`, `/dungeon`, `/quest`, `/duel`, `/boss`, `/trade`, `/leaderboard`, `/guild`).
+- `internal/interactions/`: Router cho Button / Select Menu / Modal (exact & longest-prefix match).
+- `internal/storage/`: SQLite (WAL, Foreign Keys, versioned migrations) & repositories.
+- `internal/rpg/model/`: Catalog Classes, Skills, Items, Monsters, Rarity, Quests.
+- `internal/rpg/engine/`: Công thức chiến đấu, tiến trình, trang bị, dungeon, multiplayer.
+- `internal/rpg/ui/`: Embed, progress bar, component builders.
+- `internal/rpg/cooldown/` & `internal/rpg/session/`: Chống spam click & quản lý phiên thread-safe.
 
 ## Bắt đầu nhanh
 
-1. Cập nhật file `.env` dựa trên `.env.example`:
-   - Giữ nguyên `DISCORD_TOKEN` của bạn.
-   - Điền `DISCORD_JOB_CHANNEL_ID` (ID kênh nhận tin tự động hằng ngày).
-   - Điền `GOOGLE_ALERTS_RSS_URLS` và/hoặc 1 Search API key (`SERPER_API_KEY`, `TAVILY_API_KEY`, hoặc `GOOGLE_CSE_API_KEY` + `GOOGLE_CSE_CX`).
-   - (Tùy chọn) Điền `GEMINI_API_KEY` hoặc `OPENAI_API_KEY` để AI tóm tắt JD.
-2. Cài thư viện Python (nếu chưa có):
-   ```powershell
-   py -m pip install -r scripts/job_search/requirements.txt
+1. Tạo file `.env` từ `.env.example`:
+   ```env
+   DISCORD_TOKEN=your_discord_bot_token_here
+   DISCORD_GUILD_ID=
+   APP_ENV=development
+   RPG_DB_PATH=data/rpg.db
+   RPG_BOSS_CHANNEL_ID=
+   RPG_BOSS_INTERVAL_MINUTES=180
    ```
-3. Chạy bot Discord:
+2. Chạy kiểm thử & build:
+   ```powershell
+   go test ./...
+   go build ./cmd/bot
+   ```
+3. Chạy bot:
    ```powershell
    go run ./cmd/bot
    ```
 
-## Slash Commands trên Discord
+## Danh sách lệnh RPG
 
-- `/ping`: Kiểm tra bot hoạt động.
-- `/scan [query] [dry_run]`: Quét ngay tin mới (có thể lọc thêm từ khóa như `golang`, `java`, `python`).
-- `/jobs [limit]`: Xem các tin mới nhất đã lưu trong SQLite.
-- `/stats`: Xem thống kê tin đã quét và giờ chạy báo cáo hằng ngày tiếp theo.
+| Lệnh | Mô tả |
+|---|---|
+| `/help` | Hướng dẫn chơi & tổng hợp lệnh |
+| `/start` | Tạo nhân vật RPG |
+| `/profile [@user]` | Xem hồ sơ, chỉ số & trang bị |
+| `/daily` | Điểm danh nhận Vàng & Stamina |
+| `/hunt [zone]` | Săn quái theo lượt (tùy chọn khu vực) |
+| `/inventory` | Dùng / Trang bị / Bán / Phân giải vật phẩm |
+| `/shop` | Cửa hàng (hỗ trợ mua `x1`, `x5`, `x10`) |
+| `/upgrade` | Cường hóa trang bị (`+1` → `+10`) |
+| `/dungeon` | Leo Tháp Cổ Đại (Roguelike + Boss tầng) |
+| `/quest` | Nhiệm vụ ngày / tuần |
+| `/duel @user` | Thách đấu PvP theo lượt |
+| `/boss status` | Xem & đánh World Boss *(spawn thủ công tạm khóa)* |
+| `/trade @user` | Giao dịch an toàn 2 chiều |
+| `/leaderboard` | Bảng xếp hạng Level / Power / Gold / Tower |
+| `/guild <subcommand>` | `create`, `info`, `list`, `join`, `leave`, `donate`, `raid`, `kick`, `transfer`, `upgrade` |
+
+*(Ghi chú: Thư mục `scripts/job_search/` và các lệnh `/scan`, `/jobs`, `/stats` là module cũ được giữ nguyên.)*

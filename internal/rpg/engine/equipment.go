@@ -139,3 +139,32 @@ func ComputeItemBonus(itemDef model.ItemDef, inv storage.InventoryItem) model.It
 		Crit: itemDef.BonusCrit*rarityMult + meta.Substats.Crit,
 	}
 }
+
+// ComputeSalvageRewards calculates the materials returned when salvaging an equipment item.
+func ComputeSalvageRewards(rarity model.Rarity, upgradeLevel int, rng RNG) map[string]int {
+	if rng == nil {
+		rng = DefaultRNG()
+	}
+	out := make(map[string]int)
+	switch rarity {
+	case model.RarityUncommon:
+		out["upgrade_stone"] = 2
+	case model.RarityRare:
+		out["upgrade_stone"] = 3
+		if rng.Float64() < 0.35 {
+			out["rare_essence"] = 1
+		}
+	case model.RarityEpic:
+		out["upgrade_stone"] = 5
+		out["rare_essence"] = 1
+	case model.RarityLegendary:
+		out["upgrade_stone"] = 8
+		out["rare_essence"] = 2
+	default:
+		out["upgrade_stone"] = 1
+	}
+	if upgradeLevel >= 2 {
+		out["upgrade_stone"] += upgradeLevel / 2
+	}
+	return out
+}

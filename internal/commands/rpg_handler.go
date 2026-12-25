@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -17,6 +18,7 @@ import (
 const (
 	rpgRequestTimeout = 10 * time.Second
 	battleSessionTTL  = 5 * time.Minute
+	socialSessionTTL  = 10 * time.Minute
 	huntCooldown      = 5 * time.Second
 	shopCooldown      = 1 * time.Second
 	dailyCooldown     = 3 * time.Second
@@ -63,6 +65,7 @@ func NewRPGHandler(
 // Commands returns all RPG slash commands for registration in Registry.
 func (h *RPGHandler) Commands() []Command {
 	return []Command{
+		h.cmdHelp(),
 		h.cmdStart(),
 		h.cmdProfile(),
 		h.cmdHunt(),
@@ -77,6 +80,47 @@ func (h *RPGHandler) Commands() []Command {
 		h.cmdTrade(),
 		h.cmdLeaderboard(),
 		h.cmdGuild(),
+	}
+}
+
+// StartSocialCleanupLoop periodically evicts expired duels, trades, and finished guild bosses from RAM.
+func (h *RPGHandler) StartSocialCleanupLoop(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		interval = time.Minute
+	}
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				h.cleanupExpiredSocial(h.now())
+			}
+		}
+	}()
+}
+
+func (h *RPGHandler) cleanupExpiredSocial(now time.Time) {
+	h.socialMu.Lock()
+	defer h.socialMu.Unlock()
+
+	for id, d := range h.duels {
+		if d.IsExpired(now, socialSessionTTL) {
+			delete(h.duels, id)
+		}
+	}
+	for id, t := range h.trades {
+		if t.IsExpired(now, socialSessionTTL) {
+			delete(h.trades, id)
+		}
+	}
+	for gid, b := range h.guildBosses {
+		snap := b.Snapshot()
+		if !snap.Active || now.UTC().After(snap.ExpiresAt) {
+			delete(h.guildBosses, gid)
+		}
 	}
 }
 

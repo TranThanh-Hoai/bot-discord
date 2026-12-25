@@ -79,3 +79,44 @@ Tài liệu này mô tả lộ trình phát triển tổng thể cho Discord RPG
   - [x] `/trade @user`: giao dịch vàng/vật phẩm an toàn có bước xác nhận 2 chiều.
   - [x] `/leaderboard`: bảng xếp hạng theo Level, Lực chiến, Vàng, Tầng Tháp.
   - [x] **Guild / Party (`/guild`):** lập hội, quỹ guild, buff chung và phụ bản tổ đội.
+
+---
+
+## Giai đoạn 4.5 — Hoàn Thiện UX & Vá Lỗ Hổng Gameplay
+**Mục tiêu:** Vá các lỗ hổng cân bằng/RAM, bổ sung tiện ích thiết yếu và hợp nhất về `main`.
+
+- [x] Bán đồ (`SellItemTx`) và phân giải trang bị thừa thành `upgrade_stone` / `rare_essence` (`SalvageItemTx`) trong `/inventory`.
+- [x] Tạm khóa `/boss spawn` thủ công để chống farm (chờ scheduler tự động).
+- [x] Lệnh `/help` tổng hợp hướng dẫn chơi & toàn bộ slash commands.
+- [x] Mua nhanh nhiều số lượng (`x1`, `x5`, `x10`) cho vật phẩm stackable tại `/shop`.
+- [x] Tùy chọn chọn khu vực săn (`zone`) trong `/hunt`.
+- [x] Mở rộng quản trị `/guild`: `kick`, `transfer`, `upgrade` (tiêu quỹ hội đổi EXP).
+- [x] Dọn dẹp định kỳ RAM cho `duels`, `trades`, `guildBosses` hết hạn & fix race `trade.MarkDone()`.
+- [x] Viết lại `README.md` theo đúng dự án RPG Bot, cập nhật `AGENT.md`/`PROCESS.md` và merge về `main`.
+
+**Definition of Done:** `go test ./...` và `go build ./cmd/bot` xanh 100%, đã merge `main`.
+
+---
+
+## Giai đoạn 5 — Chiều Sâu Endgame & Giữ Chân Người Chơi
+**Mục tiêu:** Tạo vòng lặp endgame dài hạn với chế tạo, chuyển chức, chợ bất đồng bộ, thành tựu và pet.
+
+### 5A — Chế tạo, Tái rèn & Chuyển chức
+- [ ] Schema migration v4: thêm `subclass`, `active_title`, `active_pet_id` vào `players`; tạo bảng `market_listings`, `player_achievements`, `player_pets`.
+- [ ] `/craft`: Chế tạo trang bị/vật phẩm hiếm (`flame_blade`, `arcane_scepter`, `shadow_cloak`, `dragon_plate`, `phoenix_ring`, `protection_scroll`) từ `rare_essence`, `upgrade_stone`, vàng.
+- [ ] `/reforge`: Tái rèn (reroll) các dòng chỉ số phụ (`metadata_json.substats`) cho trang bị từ Uncommon trở lên.
+- [ ] `/advance`: Chuyển chức (Job Advancement) ở **Lv.10+** — 2 nhánh/Class kèm bonus chỉ số và kỹ năng độc quyền:
+  - `Warrior` → `Paladin` | `Berserker`
+  - `Mage` → `Pyromancer` | `Archmage`
+  - `Assassin` → `Shadowblade` | `Venomancer`
+  - `Archer` → `Ranger` | `ArcaneArcher`
+
+### 5B — Sàn giao dịch bất đồng bộ (`/market`)
+- [ ] Treo bán vật phẩm/trang bị khi offline (`list`), duyệt & lọc (`browse`), quản lý đơn (`mine`), mua (`buy`), hủy đơn hoàn đồ (`cancel`).
+- [ ] Giao dịch atomic chống dupe, giữ nguyên `upgrade_level`, `rarity`, `metadata_json`; **thuế sàn 5%** khi bán thành công để kiểm soát lạm phát vàng.
+
+### 5C — Thành tựu, Danh hiệu & Pet đồng hành
+- [ ] `/achievement`: Theo dõi mốc (Hunt, Tháp, Duel, Last Hit Boss, Chế tạo, Level, Chuyển chức...), mở khóa nhận thưởng & đeo **Danh hiệu** hiển thị trên `/profile` & `/leaderboard`.
+- [ ] `/pet`: Sưu tầm, chọn 1 Pet đồng hành (`wolf_pup`, `fire_sprite`, `mini_golem`, `shadow_cat`), tự lên cấp khi thắng trận và cộng chỉ số thụ động vào `EffectiveStats`.
+
+**Definition of Done:** Toàn bộ tính năng Phase 5 có unit/integration test xanh và build thành công.

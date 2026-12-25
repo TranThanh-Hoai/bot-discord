@@ -99,6 +99,7 @@ func (b *Bot) Start() error {
 
 	b.cooldowns.StartCleanupLoop(b.ctx, time.Minute)
 	b.sessions.StartCleanupLoop(b.ctx, time.Minute)
+	b.rpgHandler.StartSocialCleanupLoop(b.ctx, time.Minute)
 	b.rpgHandler.StartWorldBossScheduler(b.ctx, b.session, b.cfg.RPGBossChannelID, b.cfg.RPGBossInterval)
 	b.jobService.StartDailyScheduler(b.ctx, b.session, b.cfg.JobChannelID, b.cfg.JobDailyTimes)
 	return nil

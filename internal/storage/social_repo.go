@@ -18,6 +18,10 @@ var (
 	ErrNotInGuild = errors.New("player is not in a guild")
 	// ErrGuildLeaderLeave is returned when the leader tries to leave a guild that still has other members.
 	ErrGuildLeaderLeave = errors.New("leader must be last member to disband guild")
+	// ErrNotGuildLeader is returned when a non-leader attempts a leader-only guild action.
+	ErrNotGuildLeader = errors.New("only guild leader can perform this action")
+	// ErrCannotKickLeader is returned when attempting to kick the guild leader.
+	ErrCannotKickLeader = errors.New("cannot kick the guild leader")
 	// ErrInvalidTrade is returned when a trade violates ownership, gold, or equipment constraints.
 	ErrInvalidTrade = errors.New("trade validation failed")
 )
@@ -497,5 +501,157 @@ func (s *Store) AddGuildExp(ctx context.Context, guildID int64, gainedExp int64,
 		return nil, 0, err
 	}
 	g, err := s.GetGuildByID(ctx, guildID)
+	return g, levelsGained, err
+}
+
+// KickGuildMember removes targetID from the leader's guild.
+func (s *Store) KickGuildMember(ctx context.Context, leaderID, targetID string) error {
+	if leaderID == targetID {
+		return ErrCannotKickLeader
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var leaderGID int64
+	var leaderRole string
+	err = tx.QueryRowContext(ctx, `SELECT guild_id, role FROM guild_members WHERE user_id = ?`, leaderID).Scan(&leaderGID, &leaderRole)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotInGuild
+	}
+	if err != nil {
+		return err
+	}
+	if leaderRole != "leader" {
+		return ErrNotGuildLeader
+	}
+
+	var targetGID int64
+	var targetRole string
+	err = tx.QueryRowContext(ctx, `SELECT guild_id, role FROM guild_members WHERE user_id = ?`, targetID).Scan(&targetGID, &targetRole)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotInGuild
+	}
+	if err != nil {
+		return err
+	}
+	if targetGID != leaderGID {
+		return ErrNotInGuild
+	}
+	if targetRole == "leader" {
+		return ErrCannotKickLeader
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM guild_members WHERE guild_id = ? AND user_id = ?`, leaderGID, targetID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// TransferGuildLeader transfers guild leadership from leaderID to newLeaderID within the same guild.
+func (s *Store) TransferGuildLeader(ctx context.Context, leaderID, newLeaderID string) error {
+	if leaderID == newLeaderID {
+		return errors.New("cannot transfer leadership to yourself")
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var leaderGID int64
+	var leaderRole string
+	err = tx.QueryRowContext(ctx, `SELECT guild_id, role FROM guild_members WHERE user_id = ?`, leaderID).Scan(&leaderGID, &leaderRole)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotInGuild
+	}
+	if err != nil {
+		return err
+	}
+	if leaderRole != "leader" {
+		return ErrNotGuildLeader
+	}
+
+	var targetGID int64
+	err = tx.QueryRowContext(ctx, `SELECT guild_id FROM guild_members WHERE user_id = ?`, newLeaderID).Scan(&targetGID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotInGuild
+	}
+	if err != nil {
+		return err
+	}
+	if targetGID != leaderGID {
+		return ErrNotInGuild
+	}
+
+	if _, err := tx.ExecContext(ctx, `UPDATE guild_members SET role = 'member' WHERE guild_id = ? AND user_id = ?`, leaderGID, leaderID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE guild_members SET role = 'leader' WHERE guild_id = ? AND user_id = ?`, leaderGID, newLeaderID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE guilds SET leader_id = ? WHERE id = ?`, newLeaderID, leaderGID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// SpendGuildFund spends gold from the leader's guild fund to grant guild EXP and level up if eligible.
+func (s *Store) SpendGuildFund(ctx context.Context, leaderID string, amount int64, gainedExp int64) (*Guild, int, error) {
+	if amount <= 0 {
+		return nil, 0, errors.New("amount must be positive")
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var gid int64
+	var role string
+	err = tx.QueryRowContext(ctx, `SELECT guild_id, role FROM guild_members WHERE user_id = ?`, leaderID).Scan(&gid, &role)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, 0, ErrNotInGuild
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	if role != "leader" {
+		return nil, 0, ErrNotGuildLeader
+	}
+
+	var fund int64
+	var level int
+	var exp int64
+	if err := tx.QueryRowContext(ctx, `SELECT fund, level, exp FROM guilds WHERE id = ?`, gid).Scan(&fund, &level, &exp); err != nil {
+		return nil, 0, err
+	}
+	if fund < amount {
+		return nil, 0, ErrInsufficientGold
+	}
+
+	exp += gainedExp
+	levelsGained := 0
+	for {
+		needed := int64(level * 200)
+		if exp < needed || level >= 10 {
+			break
+		}
+		exp -= needed
+		level++
+		levelsGained++
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE guilds SET fund = fund - ?, level = ?, exp = ? WHERE id = ?`, amount, level, exp, gid); err != nil {
+		return nil, 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, 0, err
+	}
+	g, err := s.GetGuildByID(ctx, gid)
 	return g, levelsGained, err
 }

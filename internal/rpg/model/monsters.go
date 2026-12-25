@@ -315,3 +315,29 @@ func MonstersForLevel(level int) []MonsterDef {
 	}
 	return out
 }
+
+// AllZones returns all distinct monster hunting zones in canonical progression order.
+func AllZones() []string {
+	seen := make(map[string]bool)
+	var zones []string
+	for _, id := range monsterOrder {
+		z := monsters[id].Zone
+		if !seen[z] {
+			seen[z] = true
+			zones = append(zones, z)
+		}
+	}
+	return zones
+}
+
+// MonstersByZone returns all monsters belonging to zone.
+func MonstersByZone(zone string) []MonsterDef {
+	var out []MonsterDef
+	for _, id := range monsterOrder {
+		m := monsters[id]
+		if m.Zone == zone {
+			out = append(out, m)
+		}
+	}
+	return out
+}

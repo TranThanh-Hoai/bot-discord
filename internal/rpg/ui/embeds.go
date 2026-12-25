@@ -336,6 +336,21 @@ func InventoryView(
 	page int,
 	notice string,
 ) (*discordgo.MessageEmbed, []discordgo.MessageComponent) {
+	return InventoryViewWithMode(userID, p, items, page, "use", notice)
+}
+
+// InventoryViewWithMode renders a paginated inventory embed supporting "use", "sell", and "salvage" modes.
+func InventoryViewWithMode(
+	userID string,
+	p *storage.Player,
+	items []storage.InventoryItem,
+	page int,
+	mode string,
+	notice string,
+) (*discordgo.MessageEmbed, []discordgo.MessageComponent) {
+	if mode != "sell" && mode != "salvage" {
+		mode = "use"
+	}
 	totalPages := max(1, (len(items)+InventoryPageSize-1)/InventoryPageSize)
 	page = clamp(page, 1, totalPages)
 
@@ -366,6 +381,16 @@ func InventoryView(
 					actionLabel = "Trang bị"
 				}
 			}
+			extra := ""
+			switch mode {
+			case "sell":
+				actionLabel = fmt.Sprintf("Bán +%dg", def.SellPrice)
+				extra = fmt.Sprintf(" *(bán: %dg)*", def.SellPrice)
+			case "salvage":
+				if def.IsEquipment() {
+					actionLabel = "Phân giải"
+				}
+			}
 
 			qtyStr := ""
 			if inv.Quantity > 1 || def.Stackable {
@@ -373,8 +398,8 @@ func InventoryView(
 			}
 
 			lines = append(lines, fmt.Sprintf(
-				"**%d.** %s%s%s — %s",
-				idx+1, FormatInventoryItemTitle(def, inv), qtyStr, tag, FormatInventoryItemStats(def, inv),
+				"**%d.** %s%s%s — %s%s",
+				idx+1, FormatInventoryItemTitle(def, inv), qtyStr, tag, FormatInventoryItemStats(def, inv), extra,
 			))
 
 			optLabel := fmt.Sprintf("[%s] %s", actionLabel, def.Name)
@@ -393,7 +418,17 @@ func InventoryView(
 		}
 	}
 
-	desc := strings.Join(lines, "\n")
+	modeBanner := "Chế độ: **Dùng / Trang bị**"
+	placeholder := "Chọn vật phẩm để dùng / trang bị / tháo..."
+	if mode == "sell" {
+		modeBanner = "Chế độ: **💰 Bán đồ (x1 mỗi lần chọn)** — không bán được đồ đang mặc"
+		placeholder = "Chọn vật phẩm để bán lấy vàng (x1)..."
+	} else if mode == "salvage" {
+		modeBanner = "Chế độ: **♻️ Phân giải trang bị** — đổi đồ thừa thành Đá Cường Hóa / Tinh Hoa"
+		placeholder = "Chọn trang bị chưa mặc để phân giải..."
+	}
+
+	desc := modeBanner + "\n\n" + strings.Join(lines, "\n")
 	if notice != "" {
 		desc = fmt.Sprintf("> %s\n\n%s", notice, desc)
 	}
@@ -413,19 +448,49 @@ func InventoryView(
 			Components: []discordgo.MessageComponent{
 				discordgo.SelectMenu{
 					MenuType:    discordgo.StringSelectMenu,
-					CustomID:    interactions.BuildCustomID("rpg", "inv", "use", userID, fmt.Sprintf("%d", page)),
-					Placeholder: "Chọn vật phẩm để dùng / trang bị / tháo...",
+					CustomID:    interactions.BuildCustomID("rpg", "inv", mode, userID, fmt.Sprintf("%d", page)),
+					Placeholder: placeholder,
 					Options:     options,
 				},
 			},
 		})
 	}
 
+	components = append(components, discordgo.ActionsRow{
+		Components: []discordgo.MessageComponent{
+			discordgo.Button{
+				Label:    "Dùng / Mặc",
+				Style:    modeButtonStyle(mode == "use"),
+				Emoji:    &discordgo.ComponentEmoji{Name: "🎒"},
+				CustomID: interactions.BuildCustomID("rpg", "inv", "mode", userID, "use", fmt.Sprintf("%d", page)),
+			},
+			discordgo.Button{
+				Label:    "Bán (Gold)",
+				Style:    modeButtonStyle(mode == "sell"),
+				Emoji:    &discordgo.ComponentEmoji{Name: "💰"},
+				CustomID: interactions.BuildCustomID("rpg", "inv", "mode", userID, "sell", fmt.Sprintf("%d", page)),
+			},
+			discordgo.Button{
+				Label:    "Phân giải",
+				Style:    modeButtonStyle(mode == "salvage"),
+				Emoji:    &discordgo.ComponentEmoji{Name: "♻️"},
+				CustomID: interactions.BuildCustomID("rpg", "inv", "mode", userID, "salvage", fmt.Sprintf("%d", page)),
+			},
+		},
+	})
+
 	if totalPages > 1 {
-		components = append(components, paginationRow("inv", userID, page, totalPages))
+		components = append(components, paginationRowWithExtra("inv", userID, mode, page, totalPages))
 	}
 
 	return embed, components
+}
+
+func modeButtonStyle(active bool) discordgo.ButtonStyle {
+	if active {
+		return discordgo.SuccessButton
+	}
+	return discordgo.SecondaryButton
 }
 
 // ShopView renders a paginated shop embed with buy Select Menu and pagination buttons.
@@ -436,6 +501,21 @@ func ShopView(
 	page int,
 	notice string,
 ) (*discordgo.MessageEmbed, []discordgo.MessageComponent) {
+	return ShopViewWithQty(userID, p, catalog, page, 1, notice)
+}
+
+// ShopViewWithQty renders a paginated shop embed supporting bulk buy quantities (1, 5, 10) for stackable items.
+func ShopViewWithQty(
+	userID string,
+	p *storage.Player,
+	catalog []model.ItemDef,
+	page int,
+	qty int,
+	notice string,
+) (*discordgo.MessageEmbed, []discordgo.MessageComponent) {
+	if qty != 5 && qty != 10 {
+		qty = 1
+	}
 	totalPages := max(1, (len(catalog)+ShopPageSize-1)/ShopPageSize)
 	page = clamp(page, 1, totalPages)
 
@@ -451,20 +531,29 @@ func ShopView(
 		if item.MinLevel > 1 {
 			lvlNote = fmt.Sprintf(" *(Lv.%d+)*", item.MinLevel)
 		}
+		buyQty := qty
+		if !item.Stackable {
+			buyQty = 1
+		}
+		totalPrice := item.BuyPrice * int64(buyQty)
+		priceLabel := fmt.Sprintf("💰 **%d Vàng**", item.BuyPrice)
+		if buyQty > 1 {
+			priceLabel = fmt.Sprintf("💰 **%d Vàng** *(x%d = %d)*", item.BuyPrice, buyQty, totalPrice)
+		}
 		lines = append(lines, fmt.Sprintf(
-			"**%d.** %s **%s**%s — 💰 **%d Vàng**\n└ %s",
-			idx+1, item.Emoji, item.Name, lvlNote, item.BuyPrice, FormatItemSummary(item),
+			"**%d.** %s **%s**%s — %s\n└ %s",
+			idx+1, item.Emoji, item.Name, lvlNote, priceLabel, FormatItemSummary(item),
 		))
 
 		options = append(options, discordgo.SelectMenuOption{
-			Label:       truncateRune(fmt.Sprintf("%s — %d Vàng", item.Name, item.BuyPrice), 95),
+			Label:       truncateRune(fmt.Sprintf("%s (x%d) — %d Vàng", item.Name, buyQty, totalPrice), 95),
 			Value:       item.ID,
 			Description: truncateRune(FormatItemSummary(item), 95),
 			Emoji:       &discordgo.ComponentEmoji{Name: item.Emoji},
 		})
 	}
 
-	header := fmt.Sprintf("💰 **Số dư của bạn:** `%d Vàng` • Cấp độ: `Lv.%d`", p.Gold, p.Level)
+	header := fmt.Sprintf("💰 **Số dư của bạn:** `%d Vàng` • Cấp độ: `Lv.%d` • Số lượng mua: **`x%d`**", p.Gold, p.Level, qty)
 	if notice != "" {
 		header = fmt.Sprintf("> %s\n\n%s", notice, header)
 	}
@@ -474,7 +563,7 @@ func ShopView(
 		Description: header + "\n\n" + strings.Join(lines, "\n"),
 		Color:       ColorGold,
 		Footer: &discordgo.MessageEmbedFooter{
-			Text: fmt.Sprintf("Trang %d/%d • Chọn vật phẩm bên dưới để mua ngay", page, totalPages),
+			Text: fmt.Sprintf("Trang %d/%d • Chọn x1/x5/x10 bên dưới (chỉ áp dụng vật phẩm cộng dồn)", page, totalPages),
 		},
 	}
 
@@ -484,15 +573,34 @@ func ShopView(
 			Components: []discordgo.MessageComponent{
 				discordgo.SelectMenu{
 					MenuType:    discordgo.StringSelectMenu,
-					CustomID:    interactions.BuildCustomID("rpg", "shop", "buy", userID, fmt.Sprintf("%d", page)),
-					Placeholder: "Chọn vật phẩm để mua (x1)...",
+					CustomID:    interactions.BuildCustomID("rpg", "shop", "buy", userID, fmt.Sprintf("%d", page), fmt.Sprintf("%d", qty)),
+					Placeholder: fmt.Sprintf("Chọn vật phẩm để mua (x%d)...", qty),
 					Options:     options,
 				},
 			},
 		})
 	}
+	components = append(components, discordgo.ActionsRow{
+		Components: []discordgo.MessageComponent{
+			discordgo.Button{
+				Label:    "Mua x1",
+				Style:    modeButtonStyle(qty == 1),
+				CustomID: interactions.BuildCustomID("rpg", "shop", "qty", userID, "1", fmt.Sprintf("%d", page)),
+			},
+			discordgo.Button{
+				Label:    "Mua x5",
+				Style:    modeButtonStyle(qty == 5),
+				CustomID: interactions.BuildCustomID("rpg", "shop", "qty", userID, "5", fmt.Sprintf("%d", page)),
+			},
+			discordgo.Button{
+				Label:    "Mua x10",
+				Style:    modeButtonStyle(qty == 10),
+				CustomID: interactions.BuildCustomID("rpg", "shop", "qty", userID, "10", fmt.Sprintf("%d", page)),
+			},
+		},
+	})
 	if totalPages > 1 {
-		components = append(components, paginationRow("shop", userID, page, totalPages))
+		components = append(components, paginationRowWithExtra("shop", userID, fmt.Sprintf("%d", qty), page, totalPages))
 	}
 
 	return embed, components
@@ -551,15 +659,25 @@ func FormatItemSummary(item model.ItemDef) string {
 }
 
 func paginationRow(scope, userID string, page, totalPages int) discordgo.ActionsRow {
+	return paginationRowWithExtra(scope, userID, "", page, totalPages)
+}
+
+func paginationRowWithExtra(scope, userID, extra string, page, totalPages int) discordgo.ActionsRow {
 	prevPage := max(1, page-1)
 	nextPage := min(totalPages, page+1)
+	prevParts := []string{"rpg", scope, "page", userID, "prev", fmt.Sprintf("%d", prevPage)}
+	nextParts := []string{"rpg", scope, "page", userID, "next", fmt.Sprintf("%d", nextPage)}
+	if extra != "" {
+		prevParts = append(prevParts, extra)
+		nextParts = append(nextParts, extra)
+	}
 	return discordgo.ActionsRow{
 		Components: []discordgo.MessageComponent{
 			discordgo.Button{
 				Label:    "Trước",
 				Style:    discordgo.SecondaryButton,
 				Emoji:    &discordgo.ComponentEmoji{Name: "◀️"},
-				CustomID: interactions.BuildCustomID("rpg", scope, "page", userID, "prev", fmt.Sprintf("%d", prevPage)),
+				CustomID: interactions.BuildCustomID(prevParts...),
 				Disabled: page <= 1,
 			},
 			discordgo.Button{
@@ -572,7 +690,7 @@ func paginationRow(scope, userID string, page, totalPages int) discordgo.Actions
 				Label:    "Sau",
 				Style:    discordgo.SecondaryButton,
 				Emoji:    &discordgo.ComponentEmoji{Name: "▶️"},
-				CustomID: interactions.BuildCustomID("rpg", scope, "page", userID, "next", fmt.Sprintf("%d", nextPage)),
+				CustomID: interactions.BuildCustomID(nextParts...),
 				Disabled: page >= totalPages,
 			},
 		},

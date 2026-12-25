@@ -21,10 +21,24 @@ var (
 )
 
 func (h *RPGHandler) cmdHunt() Command {
+	zones := model.AllZones()
+	choices := make([]*discordgo.ApplicationCommandOptionChoice, 0, len(zones))
+	for _, z := range zones {
+		choices = append(choices, &discordgo.ApplicationCommandOptionChoice{Name: z, Value: z})
+	}
 	return Command{
 		Definition: &discordgo.ApplicationCommand{
 			Name:        "hunt",
 			Description: "Đi săn quái ngẫu nhiên và chiến đấu theo lượt bằng Button",
+			Options: []*discordgo.ApplicationCommandOption{
+				{
+					Type:        discordgo.ApplicationCommandOptionString,
+					Name:        "zone",
+					Description: "Chọn khu vực săn quái (bỏ trống để tự chọn theo cấp)",
+					Required:    false,
+					Choices:     choices,
+				},
+			},
 		},
 		Execute: func(s *discordgo.Session, i *discordgo.InteractionCreate) {
 			user := interactionUser(i)
@@ -37,10 +51,17 @@ func (h *RPGHandler) cmdHunt() Command {
 				return
 			}
 
+			zone := ""
+			for _, opt := range i.ApplicationCommandData().Options {
+				if opt.Name == "zone" {
+					zone = opt.StringValue()
+				}
+			}
+
 			ctx, cancel := context.WithTimeout(context.Background(), rpgRequestTimeout)
 			defer cancel()
 
-			sess, battle, err := h.startHunt(ctx, user.ID)
+			sess, battle, err := h.startHuntInZone(ctx, user.ID, zone)
 			if err != nil {
 				switch {
 				case errors.Is(err, storage.ErrNotFound):
@@ -67,6 +88,10 @@ func (h *RPGHandler) cmdHunt() Command {
 }
 
 func (h *RPGHandler) startHunt(ctx context.Context, userID string) (*session.Session, *engine.BattleState, error) {
+	return h.startHuntInZone(ctx, userID, "")
+}
+
+func (h *RPGHandler) startHuntInZone(ctx context.Context, userID, zone string) (*session.Session, *engine.BattleState, error) {
 	player, stats, _, err := h.loadProfile(ctx, userID)
 	if err != nil {
 		return nil, nil, err
@@ -75,7 +100,7 @@ func (h *RPGHandler) startHunt(ctx context.Context, userID string) (*session.Ses
 		return nil, nil, errNotEnoughStamina
 	}
 
-	battle := engine.NewBattle(player, stats, h.rng)
+	battle := engine.NewBattleInZone(player, stats, zone, h.rng)
 	sess, err := h.sessions.Create(userID, "battle", battleSessionTTL, battle)
 	if err != nil {
 		return nil, nil, err

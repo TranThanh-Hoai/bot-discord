@@ -124,8 +124,26 @@ func SpawnMonster(playerLevel int, rng RNG) (model.MonsterDef, int) {
 	}
 
 	pool := model.MonstersForLevel(playerLevel)
-	m := pool[rng.Intn(len(pool))]
+	return scaleMonster(pool[rng.Intn(len(pool))], playerLevel)
+}
 
+// SpawnMonsterByZone selects and scales a monster from a specific hunting zone.
+// If zone is empty or invalid, falls back to SpawnMonster.
+func SpawnMonsterByZone(playerLevel int, zone string, rng RNG) (model.MonsterDef, int) {
+	if rng == nil {
+		rng = DefaultRNG()
+	}
+	if zone == "" {
+		return SpawnMonster(playerLevel, rng)
+	}
+	pool := model.MonstersByZone(zone)
+	if len(pool) == 0 {
+		return SpawnMonster(playerLevel, rng)
+	}
+	return scaleMonster(pool[rng.Intn(len(pool))], playerLevel)
+}
+
+func scaleMonster(m model.MonsterDef, playerLevel int) (model.MonsterDef, int) {
 	monsterLevel := m.BaseLevel
 	if playerLevel > m.BaseLevel {
 		monsterLevel = playerLevel
@@ -147,6 +165,15 @@ func NewBattle(p *storage.Player, stats model.EffectiveStats, rng RNG) *BattleSt
 		rng = DefaultRNG()
 	}
 	m, mLevel := SpawnMonster(p.Level, rng)
+	return NewBattleWithMonster(p, stats, m, mLevel)
+}
+
+// NewBattleInZone initializes a new turn-based encounter in a specific hunting zone.
+func NewBattleInZone(p *storage.Player, stats model.EffectiveStats, zone string, rng RNG) *BattleState {
+	if rng == nil {
+		rng = DefaultRNG()
+	}
+	m, mLevel := SpawnMonsterByZone(p.Level, zone, rng)
 	return NewBattleWithMonster(p, stats, m, mLevel)
 }
 

@@ -56,6 +56,7 @@ func TestRPGCommandsAndRouterRegistration(t *testing.T) {
 	h, _ := newTestRPGHandler(t)
 	cmds := h.Commands()
 	expected := map[string]bool{
+		"help":        false,
 		"start":       false,
 		"profile":     false,
 		"hunt":        false,

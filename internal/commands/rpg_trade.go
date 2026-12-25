@@ -85,7 +85,10 @@ func (h *RPGHandler) handleTradeInteraction(s *discordgo.Session, i *discordgo.I
 	h.socialMu.RLock()
 	trade, ok := h.trades[tradeID]
 	h.socialMu.RUnlock()
-	if !ok {
+	if !ok || trade.IsExpired(h.now(), socialSessionTTL) {
+		h.socialMu.Lock()
+		delete(h.trades, tradeID)
+		h.socialMu.Unlock()
 		h.respondEphemeral(s, i, "⌛ Phiên giao dịch đã hết hạn hoặc kết thúc.")
 		return
 	}
@@ -201,7 +204,7 @@ func (h *RPGHandler) handleTradeInteraction(s *discordgo.Session, i *discordgo.I
 				h.respondEphemeral(s, i, "❌ Giao dịch thất bại: "+err.Error())
 				return
 			}
-			trade.Done = true
+			trade.MarkDone()
 			h.socialMu.Lock()
 			delete(h.trades, tradeID)
 			h.socialMu.Unlock()
@@ -246,7 +249,10 @@ func (h *RPGHandler) handleTradeGoldModal(s *discordgo.Session, i *discordgo.Int
 	h.socialMu.RLock()
 	trade, ok := h.trades[tradeID]
 	h.socialMu.RUnlock()
-	if !ok {
+	if !ok || trade.IsExpired(h.now(), socialSessionTTL) {
+		h.socialMu.Lock()
+		delete(h.trades, tradeID)
+		h.socialMu.Unlock()
 		h.respondEphemeral(s, i, "⌛ Phiên giao dịch đã hết hạn.")
 		return
 	}
