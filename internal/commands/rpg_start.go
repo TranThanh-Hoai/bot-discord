@@ -114,6 +114,14 @@ func (h *RPGHandler) handleStartModalSubmit(s *discordgo.Session, i *discordgo.I
 		return
 	}
 
+	if i.Message != nil && i.Message.ChannelID != "" && i.Message.ID != "" {
+		disabledComps := []discordgo.MessageComponent{}
+		_, _ = s.ChannelMessageEditComplex(&discordgo.MessageEdit{
+			Channel:    i.Message.ChannelID,
+			ID:         i.Message.ID,
+			Components: &disabledComps,
+		})
+	}
 	h.respondEmbed(s, i, ui.WelcomeEmbed(player, classDef), nil)
 }
 

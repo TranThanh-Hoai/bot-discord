@@ -141,6 +141,11 @@ func WelcomeEmbed(p *storage.Player, classDef model.ClassDef) *discordgo.Message
 
 // ProfileEmbed renders the character sheet with visual bars, effective stats, and equipped gear.
 func ProfileEmbed(p *storage.Player, stats model.EffectiveStats, equipped []storage.InventoryItem) *discordgo.MessageEmbed {
+	return ProfileEmbedWithPet(p, stats, equipped, nil)
+}
+
+// ProfileEmbedWithPet renders the character sheet including the active pet's level and bonus stats when provided.
+func ProfileEmbedWithPet(p *storage.Player, stats model.EffectiveStats, equipped []storage.InventoryItem, activePet *storage.PlayerPet) *discordgo.MessageEmbed {
 	classDef, ok := model.GetClass(model.ClassID(p.Class))
 	classLabel := p.Class
 	if ok {
@@ -156,7 +161,15 @@ func ProfileEmbed(p *storage.Player, stats model.EffectiveStats, equipped []stor
 	if p.ActiveTitle != "" {
 		extraLines += fmt.Sprintf(" • **Danh hiệu:** *「%s」*", p.ActiveTitle)
 	}
-	if p.ActivePetID != "" {
+	if activePet != nil {
+		if pet, ok := model.GetPet(activePet.PetID); ok {
+			petBonus := pet.StatsAtLevel(activePet.Level).Summary()
+			extraLines += fmt.Sprintf("\n**Pet đồng hành:** %s %s `Lv.%d`", pet.Emoji, pet.Name, activePet.Level)
+			if petBonus != "" {
+				extraLines += fmt.Sprintf(" *(%s)*", petBonus)
+			}
+		}
+	} else if p.ActivePetID != "" {
 		if pet, ok := model.GetPet(p.ActivePetID); ok {
 			extraLines += fmt.Sprintf("\n**Pet đồng hành:** %s %s", pet.Emoji, pet.Name)
 		}
@@ -363,8 +376,24 @@ func InventoryViewWithMode(
 	mode string,
 	notice string,
 ) (*discordgo.MessageEmbed, []discordgo.MessageComponent) {
+	return InventoryViewFull(userID, p, items, page, mode, 1, notice)
+}
+
+// InventoryViewFull renders a paginated inventory embed with mode and bulk sell quantity (1, 5, or 0 for all).
+func InventoryViewFull(
+	userID string,
+	p *storage.Player,
+	items []storage.InventoryItem,
+	page int,
+	mode string,
+	sellQty int,
+	notice string,
+) (*discordgo.MessageEmbed, []discordgo.MessageComponent) {
 	if mode != "sell" && mode != "salvage" {
 		mode = "use"
+	}
+	if sellQty != 5 && sellQty != 0 {
+		sellQty = 1
 	}
 	totalPages := max(1, (len(items)+InventoryPageSize-1)/InventoryPageSize)
 	page = clamp(page, 1, totalPages)
@@ -400,12 +429,16 @@ func InventoryViewWithMode(
 			includeOption := true
 			switch mode {
 			case "sell":
-				actionLabel = fmt.Sprintf("Bán +%dg", def.SellPrice)
 				if inv.Equipped {
 					extra = " *(đang mặc — không thể bán)*"
 					includeOption = false
 				} else {
-					extra = fmt.Sprintf(" *(bán: %dg)*", def.SellPrice)
+					q := sellQty
+					if q == 0 || q > inv.Quantity {
+						q = inv.Quantity
+					}
+					actionLabel = fmt.Sprintf("Bán x%d +%dg", q, def.SellPrice*int64(q))
+					extra = fmt.Sprintf(" *(bán: %dg/cái)*", def.SellPrice)
 				}
 			case "salvage":
 				if def.IsEquipment() && !inv.Equipped {
@@ -452,8 +485,12 @@ func InventoryViewWithMode(
 	modeBanner := "Chế độ: **Dùng / Trang bị**"
 	placeholder := "Chọn vật phẩm để dùng / trang bị / tháo..."
 	if mode == "sell" {
-		modeBanner = "Chế độ: **💰 Bán đồ (x1 mỗi lần chọn)** — không bán được đồ đang mặc"
-		placeholder = "Chọn vật phẩm để bán lấy vàng (x1)..."
+		qtyLabel := fmt.Sprintf("x%d", sellQty)
+		if sellQty == 0 {
+			qtyLabel = "Tất cả stack"
+		}
+		modeBanner = fmt.Sprintf("Chế độ: **💰 Bán đồ (%s mỗi lần chọn)** — không bán được đồ đang mặc", qtyLabel)
+		placeholder = fmt.Sprintf("Chọn vật phẩm để bán lấy vàng (%s)...", qtyLabel)
 	} else if mode == "salvage" {
 		modeBanner = "Chế độ: **♻️ Phân giải trang bị** — đổi đồ thừa thành Đá Cường Hóa / Tinh Hoa"
 		placeholder = "Chọn trang bị chưa mặc để phân giải..."
@@ -475,11 +512,15 @@ func InventoryViewWithMode(
 
 	var components []discordgo.MessageComponent
 	if len(options) > 0 {
+		selIDParts := []string{"rpg", "inv", mode, userID, fmt.Sprintf("%d", page)}
+		if mode == "sell" {
+			selIDParts = append(selIDParts, fmt.Sprintf("%d", sellQty))
+		}
 		components = append(components, discordgo.ActionsRow{
 			Components: []discordgo.MessageComponent{
 				discordgo.SelectMenu{
 					MenuType:    discordgo.StringSelectMenu,
-					CustomID:    interactions.BuildCustomID("rpg", "inv", mode, userID, fmt.Sprintf("%d", page)),
+					CustomID:    interactions.BuildCustomID(selIDParts...),
 					Placeholder: placeholder,
 					Options:     options,
 				},
@@ -499,7 +540,7 @@ func InventoryViewWithMode(
 				Label:    "Bán (Gold)",
 				Style:    modeButtonStyle(mode == "sell"),
 				Emoji:    &discordgo.ComponentEmoji{Name: "💰"},
-				CustomID: interactions.BuildCustomID("rpg", "inv", "mode", userID, "sell", fmt.Sprintf("%d", page)),
+				CustomID: interactions.BuildCustomID("rpg", "inv", "mode", userID, "sell", fmt.Sprintf("%d", page), fmt.Sprintf("%d", sellQty)),
 			},
 			discordgo.Button{
 				Label:    "Phân giải",
@@ -510,8 +551,34 @@ func InventoryViewWithMode(
 		},
 	})
 
+	if mode == "sell" {
+		components = append(components, discordgo.ActionsRow{
+			Components: []discordgo.MessageComponent{
+				discordgo.Button{
+					Label:    "Bán x1",
+					Style:    modeButtonStyle(sellQty == 1),
+					CustomID: interactions.BuildCustomID("rpg", "inv", "sellqty", userID, "1", fmt.Sprintf("%d", page)),
+				},
+				discordgo.Button{
+					Label:    "Bán x5",
+					Style:    modeButtonStyle(sellQty == 5),
+					CustomID: interactions.BuildCustomID("rpg", "inv", "sellqty", userID, "5", fmt.Sprintf("%d", page)),
+				},
+				discordgo.Button{
+					Label:    "Bán hết stack",
+					Style:    modeButtonStyle(sellQty == 0),
+					CustomID: interactions.BuildCustomID("rpg", "inv", "sellqty", userID, "0", fmt.Sprintf("%d", page)),
+				},
+			},
+		})
+	}
+
 	if totalPages > 1 {
-		components = append(components, paginationRowWithExtra("inv", userID, mode, page, totalPages))
+		extra := mode
+		if mode == "sell" {
+			extra = fmt.Sprintf("sell:%d", sellQty)
+		}
+		components = append(components, paginationRowWithExtra("inv", userID, extra, page, totalPages))
 	}
 
 	return embed, components
@@ -761,6 +828,11 @@ func formatEffectsLine(effects []model.ActiveEffect) string {
 		parts = append(parts, fmt.Sprintf("%s%d", model.StatusEffectEmoji(ef.Type), ef.Turns))
 	}
 	return "\n" + strings.Join(parts, " ")
+}
+
+// TruncateRune truncates s to at most maxRunes Unicode code points (appending ellipsis when cut).
+func TruncateRune(s string, maxRunes int) string {
+	return truncateRune(s, maxRunes)
 }
 
 func truncateRune(s string, maxRunes int) string {

@@ -76,6 +76,10 @@ func (h *RPGHandler) handlePetInteraction(s *discordgo.Session, i *discordgo.Int
 			notice = fmt.Sprintf("🎉 Đã nhận nuôi %s **%s** (Lv.%d)! Còn `%d Vàng`.", def.Emoji, pet.Name, pet.Level, newGold)
 		}
 	case "equip":
+		if _, active := h.sessions.GetByUser(user.ID); active {
+			notice = "❌ Không thể đổi Pet đồng hành khi đang ở giữa trận chiến!"
+			break
+		}
 		if err := h.store.EquipPet(ctx, user.ID, def.ID); err != nil {
 			notice = "❌ Bạn chưa sở hữu Pet này!"
 		} else {

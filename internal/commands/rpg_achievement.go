@@ -145,24 +145,48 @@ func (h *RPGHandler) renderAchievementView(ctx context.Context, userID, notice s
 }
 
 func (h *RPGHandler) recordAchievementEvent(ctx context.Context, userID string, event model.AchievementEvent, value int, isHighWater bool) {
+	_ = h.recordAchievementEventNotes(ctx, userID, event, value, isHighWater)
+}
+
+func (h *RPGHandler) recordAchievementEventNotes(ctx context.Context, userID string, event model.AchievementEvent, value int, isHighWater bool) []string {
 	if h.store == nil || userID == "" {
-		return
+		return nil
 	}
+	var notes []string
+	grantedGold := false
+	var latestGold int64
+
 	for _, a := range model.AchievementsForEvent(event) {
 		unlocked, _, err := h.store.UpdateAchievementProgress(ctx, userID, a.ID, value, a.Target, a.IsHighWater || isHighWater)
 		if err != nil || !unlocked {
 			continue
 		}
+		var rewardParts []string
 		if a.RewardGold > 0 {
 			if p, pErr := h.store.GetPlayer(ctx, userID); pErr == nil {
 				p.Gold += a.RewardGold
-				_ = h.store.UpdatePlayer(ctx, p)
+				if uErr := h.store.UpdatePlayer(ctx, p); uErr == nil {
+					grantedGold = true
+					latestGold = p.Gold
+				}
 			}
+			rewardParts = append(rewardParts, fmt.Sprintf("+%d Vàng", a.RewardGold))
 		}
 		if a.RewardItemID != "" && a.RewardItemQty > 0 {
 			if def, ok := model.GetItem(a.RewardItemID); ok {
 				_, _ = h.store.AddItem(ctx, userID, def.ID, a.RewardItemQty, def.Stackable, string(def.Rarity))
+				rewardParts = append(rewardParts, fmt.Sprintf("+%dx %s %s", a.RewardItemQty, def.Emoji, def.Name))
 			}
 		}
+		note := fmt.Sprintf("🏆 **Mở khóa thành tựu:** %s **%s** — Danh hiệu *「%s」*", a.Emoji, a.Name, a.Title)
+		if len(rewardParts) > 0 {
+			note += fmt.Sprintf(" (%s)", strings.Join(rewardParts, ", "))
+		}
+		notes = append(notes, note)
 	}
+
+	if grantedGold && event != model.AchEventGold {
+		notes = append(notes, h.recordAchievementEventNotes(ctx, userID, model.AchEventGold, int(latestGold), true)...)
+	}
+	return notes
 }

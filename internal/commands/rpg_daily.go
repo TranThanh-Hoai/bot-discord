@@ -32,7 +32,7 @@ func (h *RPGHandler) cmdDaily() Command {
 			ctx, cancel := context.WithTimeout(context.Background(), rpgRequestTimeout)
 			defer cancel()
 
-			player, eval, err := h.claimDaily(ctx, user.ID)
+			player, eval, achNotes, err := h.claimDailyWithNotes(ctx, user.ID)
 			if errors.Is(err, storage.ErrNotFound) {
 				h.respondEphemeral(s, i, "Bạn chưa có nhân vật! Hãy dùng `/start` trước.")
 				return
@@ -55,21 +55,34 @@ func (h *RPGHandler) cmdDaily() Command {
 				return
 			}
 
-			h.respondEmbed(s, i, ui.DailyEmbed(player, eval), nil)
+			embed := ui.DailyEmbed(player, eval)
+			if len(achNotes) > 0 {
+				msg := embed.Description
+				for _, n := range achNotes {
+					msg += "\n" + n
+				}
+				embed.Description = msg
+			}
+			h.respondEmbed(s, i, embed, nil)
 		},
 	}
 }
 
 func (h *RPGHandler) claimDaily(ctx context.Context, userID string) (*storage.Player, engine.DailyEvaluation, error) {
+	p, eval, _, err := h.claimDailyWithNotes(ctx, userID)
+	return p, eval, err
+}
+
+func (h *RPGHandler) claimDailyWithNotes(ctx context.Context, userID string) (*storage.Player, engine.DailyEvaluation, []string, error) {
 	player, err := h.store.GetPlayer(ctx, userID)
 	if err != nil {
-		return nil, engine.DailyEvaluation{}, err
+		return nil, engine.DailyEvaluation{}, nil, err
 	}
 
 	now := h.now().UTC()
 	eval := engine.EvaluateDaily(player, now)
 	if !eval.Eligible {
-		return player, eval, nil
+		return player, eval, nil, nil
 	}
 
 	engine.RegenerateStamina(player, now)
@@ -79,9 +92,9 @@ func (h *RPGHandler) claimDaily(ctx context.Context, userID string) (*storage.Pl
 	player.Stamina = min(player.MaxStamina, player.Stamina+eval.Stamina)
 
 	if err := h.store.UpdatePlayer(ctx, player); err != nil {
-		return nil, engine.DailyEvaluation{}, err
+		return nil, engine.DailyEvaluation{}, nil, err
 	}
 
-	h.recordAchievementEvent(ctx, userID, model.AchEventGold, int(player.Gold), true)
-	return player, eval, nil
+	achNotes := h.recordAchievementEventNotes(ctx, userID, model.AchEventGold, int(player.Gold), true)
+	return player, eval, achNotes, nil
 }

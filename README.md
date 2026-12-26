@@ -2,6 +2,8 @@
 
 Bot Discord game nhập vai (RPG) viết bằng **Go** (`discordgo`) + **SQLite** pure-Go (`modernc.org/sqlite`), tương tác mượt qua Slash Commands kết hợp **Buttons / Select Menus / Modals**.
 
+> Xem hướng dẫn chơi chi tiết, bảng Class/Subclass, công thức, mẹo và quy tắc hệ thống tại **[GUIDE.md](GUIDE.md)**.
+
 ## Tính năng chính
 
 - **Khởi đầu & Nhân vật:** Chọn 1 trong 4 Class (`Warrior`, `Mage`, `Assassin`, `Archer`), xem hồ sơ `/profile` trực quan với thanh HP/MP/EXP/Stamina, hồi Stamina thụ động.

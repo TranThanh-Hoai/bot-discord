@@ -246,7 +246,9 @@ func (h *RPGHandler) processDungeonAction(
 					_ = h.store.UpdatePlayer(ctx, player)
 				}
 				h.recordQuestEvent(ctx, userID, model.QuestEventDungeonWin, 1)
-				h.recordAchievementEvent(ctx, userID, model.AchEventTowerFloor, ds.Floor, true)
+				for _, achNote := range h.recordAchievementEventNotes(ctx, userID, model.AchEventTowerFloor, ds.Floor, true) {
+					rewardNote += "\n" + achNote
+				}
 				if lvls, pErr := h.store.AddActivePetExp(ctx, userID, 40, model.MaxPetLevel, model.PetExpToNextLevel); pErr == nil && lvls > 0 {
 					rewardNote += fmt.Sprintf("\n🐾 **Pet đồng hành đã lên +%d cấp!**", lvls)
 				}
@@ -311,8 +313,9 @@ func (h *RPGHandler) grantBattleVictoryRewards(ctx context.Context, battle *engi
 		return "", err
 	}
 
-	h.recordAchievementEvent(ctx, player.UserID, model.AchEventLevel, player.Level, true)
-	h.recordAchievementEvent(ctx, player.UserID, model.AchEventGold, int(player.Gold), true)
+	var achNotes []string
+	achNotes = append(achNotes, h.recordAchievementEventNotes(ctx, player.UserID, model.AchEventLevel, player.Level, true)...)
+	achNotes = append(achNotes, h.recordAchievementEventNotes(ctx, player.UserID, model.AchEventGold, int(player.Gold), true)...)
 
 	var dropParts []string
 	for _, drop := range rewards.Drops {
@@ -352,6 +355,7 @@ func (h *RPGHandler) grantBattleVictoryRewards(ctx context.Context, battle *engi
 	if levelsGained > 0 {
 		summary = append(summary, fmt.Sprintf("🎉 **LÊN CẤP! Lv.%d** — HP & MP đã hồi đầy!", player.Level))
 	}
+	summary = append(summary, achNotes...)
 	return strings.Join(summary, "\n"), nil
 }
 

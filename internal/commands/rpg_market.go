@@ -125,6 +125,10 @@ func (h *RPGHandler) cmdMarket() Command {
 				h.respondEmbed(s, i, embed, comps)
 
 			case "list":
+				if _, active := h.sessions.GetByUser(user.ID); active {
+					h.respondEphemeral(s, i, "⚔️ Không thể treo bán vật phẩm khi đang ở giữa trận chiến!")
+					return
+				}
 				var price int64
 				var qty int
 				for _, o := range subOpt.Options {
@@ -161,9 +165,9 @@ func (h *RPGHandler) cmdMarket() Command {
 						sellQty = qty
 					}
 					opts = append(opts, discordgo.SelectMenuOption{
-						Label:       fmt.Sprintf("%s (bán x%d / có x%d)", ui.FormatInventoryItemTitle(def, it), sellQty, it.Quantity),
+						Label:       ui.TruncateRune(fmt.Sprintf("%s (bán x%d / có x%d)", ui.FormatInventoryItemPlainTitle(def, it), sellQty, it.Quantity), 95),
 						Value:       fmt.Sprintf("%d", it.ID),
-						Description: ui.FormatInventoryItemStats(def, it),
+						Description: ui.TruncateRune(ui.FormatInventoryItemStats(def, it), 95),
 						Emoji:       &discordgo.ComponentEmoji{Name: def.Emoji},
 					})
 				}
@@ -270,6 +274,10 @@ func (h *RPGHandler) handleMarketInteraction(s *discordgo.Session, i *discordgo.
 		if len(parts) < 5 || parts[3] != user.ID || len(data.Values) == 0 {
 			return
 		}
+		if _, active := h.sessions.GetByUser(user.ID); active {
+			h.respondEphemeral(s, i, "⚔️ Không thể treo bán vật phẩm khi đang ở giữa trận chiến!")
+			return
+		}
 		price, err := strconv.ParseInt(parts[4], 10, 64)
 		if err != nil || price <= 0 {
 			return
@@ -304,6 +312,10 @@ func (h *RPGHandler) handleMarketInteraction(s *discordgo.Session, i *discordgo.
 
 	case "quickbuy":
 		if len(data.Values) == 0 {
+			return
+		}
+		if rem, ok := h.cooldowns.TryAcquire(user.ID, "market_buy", shopCooldown); !ok {
+			h.respondEphemeral(s, i, fmt.Sprintf("⏳ Thao tác quá nhanh, chờ %s nhé!", formatRemainingDuration(rem)))
 			return
 		}
 		listingID, err := strconv.ParseInt(data.Values[0], 10, 64)
@@ -472,14 +484,11 @@ func (h *RPGHandler) renderMarketBrowse(
 			if ok && def.Emoji != "" {
 				emojiName = def.Emoji
 			}
-			label := fmt.Sprintf("#%d %s — %d Vàng", ml.ID, formatMarketItemTitle(ml), ml.Price)
-			if len([]rune(label)) > 100 {
-				label = string([]rune(label)[:97]) + "..."
-			}
+			label := ui.TruncateRune(fmt.Sprintf("#%d %s — %d Vàng", ml.ID, formatMarketPlainTitle(ml), ml.Price), 95)
 			buyOpts = append(buyOpts, discordgo.SelectMenuOption{
 				Label:       label,
 				Value:       fmt.Sprintf("%d", ml.ID),
-				Description: fmt.Sprintf("Người bán: %s", ml.SellerName),
+				Description: ui.TruncateRune(fmt.Sprintf("Người bán: %s", ml.SellerName), 95),
 				Emoji:       &discordgo.ComponentEmoji{Name: emojiName},
 			})
 		}
@@ -522,6 +531,20 @@ func formatMarketItemTitle(ml storage.MarketListing) string {
 		return ml.ItemID
 	}
 	return fmt.Sprintf("%s x%d", ui.FormatInventoryItemTitle(def, storage.InventoryItem{
+		ItemID:       ml.ItemID,
+		Quantity:     ml.Quantity,
+		UpgradeLevel: ml.UpgradeLevel,
+		Rarity:       ml.Rarity,
+		MetadataJSON: ml.MetadataJSON,
+	}), ml.Quantity)
+}
+
+func formatMarketPlainTitle(ml storage.MarketListing) string {
+	def, ok := model.GetItem(ml.ItemID)
+	if !ok {
+		return fmt.Sprintf("%s x%d", ml.ItemID, ml.Quantity)
+	}
+	return fmt.Sprintf("%s x%d", ui.FormatInventoryItemPlainTitle(def, storage.InventoryItem{
 		ItemID:       ml.ItemID,
 		Quantity:     ml.Quantity,
 		UpgradeLevel: ml.UpgradeLevel,

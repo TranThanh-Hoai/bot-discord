@@ -22,6 +22,8 @@ var (
 	ErrNotGuildLeader = errors.New("only guild leader can perform this action")
 	// ErrCannotKickLeader is returned when attempting to kick the guild leader.
 	ErrCannotKickLeader = errors.New("cannot kick the guild leader")
+	// ErrGuildMaxLevel is returned when trying to spend guild fund to upgrade a max-level guild.
+	ErrGuildMaxLevel = errors.New("guild is already at maximum level")
 	// ErrInvalidTrade is returned when a trade violates ownership, gold, or equipment constraints.
 	ErrInvalidTrade = errors.New("trade validation failed")
 )
@@ -486,16 +488,23 @@ func (s *Store) DonateGuildFund(ctx context.Context, userID string, amount int64
 	if err := tx.QueryRowContext(ctx, `SELECT level, exp FROM guilds WHERE id = ?`, gid).Scan(&level, &exp); err != nil {
 		return nil, 0, err
 	}
-	exp += amount / 5
 	levelsGained := 0
-	for {
-		needed := int64(level * 200)
-		if exp < needed || level >= 10 {
-			break
+	if level >= 10 {
+		exp = 0
+	} else {
+		exp += amount / 5
+		for {
+			needed := int64(level * 200)
+			if exp < needed || level >= 10 {
+				if level >= 10 {
+					exp = 0
+				}
+				break
+			}
+			exp -= needed
+			level++
+			levelsGained++
 		}
-		exp -= needed
-		level++
-		levelsGained++
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE guilds SET fund = fund + ?, level = ?, exp = ? WHERE id = ?`, amount, level, exp, gid); err != nil {
 		return nil, 0, err
@@ -521,16 +530,23 @@ func (s *Store) AddGuildExp(ctx context.Context, guildID int64, gainedExp int64,
 	if err := tx.QueryRowContext(ctx, `SELECT level, exp FROM guilds WHERE id = ?`, guildID).Scan(&level, &exp); err != nil {
 		return nil, 0, err
 	}
-	exp += gainedExp
 	levelsGained := 0
-	for {
-		needed := int64(level * 200)
-		if exp < needed || level >= 10 {
-			break
+	if level >= 10 {
+		exp = 0
+	} else {
+		exp += gainedExp
+		for {
+			needed := int64(level * 200)
+			if exp < needed || level >= 10 {
+				if level >= 10 {
+					exp = 0
+				}
+				break
+			}
+			exp -= needed
+			level++
+			levelsGained++
 		}
-		exp -= needed
-		level++
-		levelsGained++
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE guilds SET level = ?, exp = ?, fund = fund + ? WHERE id = ?`, level, exp, bonusFund, guildID); err != nil {
 		return nil, 0, err
@@ -669,6 +685,9 @@ func (s *Store) SpendGuildFund(ctx context.Context, leaderID string, amount int6
 	if err := tx.QueryRowContext(ctx, `SELECT fund, level, exp FROM guilds WHERE id = ?`, gid).Scan(&fund, &level, &exp); err != nil {
 		return nil, 0, err
 	}
+	if level >= 10 {
+		return nil, 0, ErrGuildMaxLevel
+	}
 	if fund < amount {
 		return nil, 0, ErrInsufficientGold
 	}
@@ -678,6 +697,9 @@ func (s *Store) SpendGuildFund(ctx context.Context, leaderID string, amount int6
 	for {
 		needed := int64(level * 200)
 		if exp < needed || level >= 10 {
+			if level >= 10 {
+				exp = 0
+			}
 			break
 		}
 		exp -= needed

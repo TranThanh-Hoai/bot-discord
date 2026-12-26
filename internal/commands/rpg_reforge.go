@@ -120,9 +120,9 @@ func (h *RPGHandler) renderReforgeView(ctx context.Context, userID, notice strin
 		}
 		if len(opts) < 25 {
 			opts = append(opts, discordgo.SelectMenuOption{
-				Label:       ui.FormatInventoryItemTitle(def, it),
+				Label:       ui.TruncateRune(ui.FormatInventoryItemPlainTitle(def, it), 95),
 				Value:       fmt.Sprintf("%d", it.ID),
-				Description: ui.FormatInventoryItemStats(def, it),
+				Description: ui.TruncateRune(ui.FormatInventoryItemStats(def, it), 95),
 				Emoji:       &discordgo.ComponentEmoji{Name: def.Emoji},
 			})
 		}
@@ -169,6 +169,9 @@ func (h *RPGHandler) renderReforgeView(ctx context.Context, userID, notice strin
 }
 
 func (h *RPGHandler) performReforge(ctx context.Context, userID string, inventoryID int64) (string, error) {
+	if _, active := h.sessions.GetByUser(userID); active {
+		return "", errors.New("Không thể tái rèn khi đang trong trận chiến!")
+	}
 	invItem, err := h.store.GetInventoryItem(ctx, userID, inventoryID)
 	if err != nil {
 		return "", errors.New("Không tìm thấy trang bị.")

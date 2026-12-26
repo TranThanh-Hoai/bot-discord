@@ -105,9 +105,9 @@ func (h *RPGHandler) renderCraftView(ctx context.Context, userID, notice string)
 			idx+1, rInfo.Emoji, def.Emoji, def.Name, rInfo.Name, strings.Join(reqs, " + "), ui.FormatItemSummary(def)))
 
 		opts = append(opts, discordgo.SelectMenuOption{
-			Label:       fmt.Sprintf("%s (%s) — %d Vàng", def.Name, rInfo.Name, r.GoldCost),
+			Label:       ui.TruncateRune(fmt.Sprintf("%s (%s) — %d Vàng", def.Name, rInfo.Name, r.GoldCost), 95),
 			Value:       r.ID,
-			Description: strings.Join(reqs, " + "),
+			Description: ui.TruncateRune(strings.Join(reqs, " + "), 95),
 			Emoji:       &discordgo.ComponentEmoji{Name: def.Emoji},
 		})
 	}
@@ -140,6 +140,9 @@ func (h *RPGHandler) renderCraftView(ctx context.Context, userID, notice string)
 }
 
 func (h *RPGHandler) performCraft(ctx context.Context, userID, recipeID string) (string, error) {
+	if _, active := h.sessions.GetByUser(userID); active {
+		return "", errors.New("Không thể chế tạo khi đang trong trận chiến!")
+	}
 	recipe, ok := model.GetRecipe(recipeID)
 	if !ok {
 		return "", errors.New("Công thức không tồn tại.")
@@ -180,6 +183,9 @@ func (h *RPGHandler) performCraft(ctx context.Context, userID, recipeID string) 
 		return "", fmt.Errorf("chế tạo thất bại: %w", err)
 	}
 
-	h.recordAchievementEvent(ctx, userID, model.AchEventCraft, 1, false)
-	return fmt.Sprintf("🎉 Đã chế tạo thành công %s! (Số dư: `%d Vàng`)", ui.FormatInventoryItemTitle(def, *item), newGold), nil
+	msg := fmt.Sprintf("🎉 Đã chế tạo thành công %s! (Số dư: `%d Vàng`)", ui.FormatInventoryItemTitle(def, *item), newGold)
+	for _, achNote := range h.recordAchievementEventNotes(ctx, userID, model.AchEventCraft, 1, false) {
+		msg += "\n" + achNote
+	}
+	return msg, nil
 }
