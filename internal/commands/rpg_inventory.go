@@ -83,6 +83,7 @@ func (h *RPGHandler) handleInventoryInteraction(s *discordgo.Session, i *discord
 
 	page := 1
 	mode := "use"
+	sellQty := 1
 	notice := ""
 
 	switch op {
@@ -95,8 +96,28 @@ func (h *RPGHandler) handleInventoryInteraction(s *discordgo.Session, i *discord
 		if len(parts) >= 7 {
 			mode = parts[6]
 		}
+		if len(parts) >= 8 {
+			if q, err := strconv.Atoi(parts[7]); err == nil {
+				sellQty = q
+			}
+		}
 	case "mode":
 		mode = parts[4]
+		if len(parts) >= 6 {
+			if p, err := strconv.Atoi(parts[5]); err == nil {
+				page = p
+			}
+		}
+		if len(parts) >= 7 {
+			if q, err := strconv.Atoi(parts[6]); err == nil {
+				sellQty = q
+			}
+		}
+	case "sellqty":
+		mode = "sell"
+		if q, err := strconv.Atoi(parts[4]); err == nil {
+			sellQty = q
+		}
 		if len(parts) >= 6 {
 			if p, err := strconv.Atoi(parts[5]); err == nil {
 				page = p
@@ -106,6 +127,11 @@ func (h *RPGHandler) handleInventoryInteraction(s *discordgo.Session, i *discord
 		mode = op
 		if p, err := strconv.Atoi(parts[4]); err == nil {
 			page = p
+		}
+		if op == "sell" && len(parts) >= 6 {
+			if q, err := strconv.Atoi(parts[5]); err == nil {
+				sellQty = q
+			}
 		}
 		if len(data.Values) == 0 {
 			h.respondEphemeral(s, i, "Vui lòng chọn một vật phẩm.")
@@ -120,7 +146,7 @@ func (h *RPGHandler) handleInventoryInteraction(s *discordgo.Session, i *discord
 		case "use":
 			notice, err = h.useOrToggleInventoryItem(ctx, user.ID, invID)
 		case "sell":
-			notice, err = h.sellInventoryItem(ctx, user.ID, invID, 1)
+			notice, err = h.sellInventoryItem(ctx, user.ID, invID, sellQty)
 		case "salvage":
 			notice, err = h.salvageInventoryItem(ctx, user.ID, invID)
 		}
@@ -143,7 +169,7 @@ func (h *RPGHandler) handleInventoryInteraction(s *discordgo.Session, i *discord
 		return
 	}
 
-	embed, comps := ui.InventoryViewWithMode(user.ID, player, items, page, mode, notice)
+	embed, comps := ui.InventoryViewFull(user.ID, player, items, page, mode, sellQty, notice)
 	h.updateMessage(s, i, embed, comps)
 }
 
@@ -255,6 +281,9 @@ func (h *RPGHandler) sellInventoryItem(ctx context.Context, userID string, inven
 	if !ok {
 		return "", errors.New("Vật phẩm không xác định.")
 	}
+	if qty <= 0 || qty > invItem.Quantity {
+		qty = invItem.Quantity
+	}
 	newGold, err := h.store.SellItemTx(ctx, userID, invItem.ID, qty, def.SellPrice)
 	if errors.Is(err, storage.ErrItemEquipped) {
 		return "", errors.New("🔒 Hãy tháo trang bị ra trước khi bán!")
@@ -265,8 +294,11 @@ func (h *RPGHandler) sellInventoryItem(ctx context.Context, userID string, inven
 	if err != nil {
 		return "", fmt.Errorf("bán vật phẩm thất bại: %w", err)
 	}
-	h.recordAchievementEvent(ctx, userID, model.AchEventGold, int(newGold), true)
-	return fmt.Sprintf("💰 Đã bán %s `x%d` nhận **+%d Vàng** (Số dư: `%d Vàng`).", ui.FormatInventoryItemTitle(def, *invItem), qty, def.SellPrice*int64(qty), newGold), nil
+	msg := fmt.Sprintf("💰 Đã bán %s `x%d` nhận **+%d Vàng** (Số dư: `%d Vàng`).", ui.FormatInventoryItemTitle(def, *invItem), qty, def.SellPrice*int64(qty), newGold)
+	for _, n := range h.recordAchievementEventNotes(ctx, userID, model.AchEventGold, int(newGold), true) {
+		msg += "\n" + n
+	}
+	return msg, nil
 }
 
 func (h *RPGHandler) salvageInventoryItem(ctx context.Context, userID string, inventoryID int64) (string, error) {

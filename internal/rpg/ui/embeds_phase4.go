@@ -398,6 +398,11 @@ func GuildInfoEmbed(g *storage.Guild, members []storage.GuildMember) *discordgo.
 		mLines = append(mLines, "_Chưa có thành viên._")
 	}
 
+	expLine := fmt.Sprintf("`%d/%d`", g.Exp, g.Level*200)
+	if g.Level >= 10 {
+		expLine = "`MAX (Lv.10)`"
+	}
+
 	return &discordgo.MessageEmbed{
 		Title:       fmt.Sprintf("🏰 Hội (Guild): %s — Lv.%d", g.Name, g.Level),
 		Description: g.Description,
@@ -405,7 +410,7 @@ func GuildInfoEmbed(g *storage.Guild, members []storage.GuildMember) *discordgo.
 		Fields: []*discordgo.MessageEmbedField{
 			{
 				Name:   "Thông tin hội",
-				Value:  fmt.Sprintf("👥 Thành viên: `%d`\n💰 Quỹ hội: `%d Vàng`\n⭐ EXP: `%d/%d`", g.MemberCount, g.Fund, g.Exp, g.Level*200),
+				Value:  fmt.Sprintf("👥 Thành viên: `%d`\n💰 Quỹ hội: `%d Vàng`\n⭐ EXP: %s", g.MemberCount, g.Fund, expLine),
 				Inline: true,
 			},
 			{

@@ -119,6 +119,7 @@ type DuelState struct {
 	Status     DuelStatus
 	WinnerID   string
 	LoserID    string
+	Forfeited  bool
 	Turn       int
 	Log        []string
 	CreatedAt  time.Time
@@ -205,6 +206,7 @@ func (d *DuelState) ExecuteTurn(actorID, action, skillID string, rng RNG) (finis
 
 	if action == "forfeit" {
 		d.Status = DuelFinished
+		d.Forfeited = true
 		d.WinnerID = defender.UserID
 		d.LoserID = attacker.UserID
 		d.appendLog(fmt.Sprintf("🏳️ **%s** đã đầu hàng! **%s** chiến thắng!", attacker.Name, defender.Name))
@@ -332,6 +334,7 @@ type DuelSnapshot struct {
 	Status     DuelStatus
 	WinnerID   string
 	LoserID    string
+	Forfeited  bool
 	Turn       int
 	Log        []string
 	CreatedAt  time.Time
@@ -361,6 +364,7 @@ func (d *DuelState) Snapshot() DuelSnapshot {
 		Status:     d.Status,
 		WinnerID:   d.WinnerID,
 		LoserID:    d.LoserID,
+		Forfeited:  d.Forfeited,
 		Turn:       d.Turn,
 		Log:        append([]string(nil), d.Log...),
 		CreatedAt:  d.CreatedAt,
@@ -422,26 +426,48 @@ type BossContribution struct {
 	Damage int
 }
 
+// BossSkillCooldown is the per-player cooldown for using the Skill button on a World Boss / Guild Raid.
+const BossSkillCooldown = 18 * time.Second
+
+// ErrBossSkillOnCooldown is returned when a player uses the Boss skill button before its cooldown ends.
+var ErrBossSkillOnCooldown = errors.New("kỹ năng Boss đang hồi chiêu")
+
 // WorldBossState tracks a live server-wide or guild-wide cooperative boss fight.
 type WorldBossState struct {
-	ID          string
-	Name        string
-	Emoji       string
-	Level       int
-	HP          int
-	MaxHP       int
-	DEF         int
-	RewardGold  int64
-	RewardExp   int64
-	LastHitUser string
-	LastHitName string
-	Active      bool
-	SpawnedAt   time.Time
-	ExpiresAt   time.Time
-	GuildID     int64 // 0 for global World Boss
-	Log         []string
-	Contrib     map[string]*BossContribution
-	mu          sync.Mutex
+	ID           string
+	Name         string
+	Emoji        string
+	Level        int
+	HP           int
+	MaxHP        int
+	DEF          int
+	RewardGold   int64
+	RewardExp    int64
+	LastHitUser  string
+	LastHitName  string
+	Active       bool
+	SpawnedAt    time.Time
+	ExpiresAt    time.Time
+	GuildID      int64 // 0 for global World Boss
+	Log          []string
+	Contrib      map[string]*BossContribution
+	SkillReadyAt map[string]time.Time
+	now          func() time.Time
+	mu           sync.Mutex
+}
+
+// SetNow injects a custom clock function (useful for deterministic testing).
+func (wb *WorldBossState) SetNow(fn func() time.Time) {
+	wb.mu.Lock()
+	defer wb.mu.Unlock()
+	wb.now = fn
+}
+
+func (wb *WorldBossState) nowUTC() time.Time {
+	if wb.now != nil {
+		return wb.now().UTC()
+	}
+	return time.Now().UTC()
 }
 
 var worldBossTemplates = []struct {
@@ -488,11 +514,12 @@ func NewWorldBoss(guildID int64, guildLevel int, ttl time.Duration, rng RNG) *Wo
 		RewardGold: rewardGold,
 		RewardExp:  rewardExp,
 		Active:     true,
-		SpawnedAt:  now,
-		ExpiresAt:  now.Add(ttl),
-		GuildID:    guildID,
-		Log:        []string{fmt.Sprintf("%s **%s (Lv.%d)** đã giáng lâm!", tpl.Emoji, tpl.Name, tpl.Level)},
-		Contrib:    make(map[string]*BossContribution),
+		SpawnedAt:    now,
+		ExpiresAt:    now.Add(ttl),
+		GuildID:      guildID,
+		Log:          []string{fmt.Sprintf("%s **%s (Lv.%d)** đã giáng lâm!", tpl.Emoji, tpl.Name, tpl.Level)},
+		Contrib:      make(map[string]*BossContribution),
+		SkillReadyAt: make(map[string]time.Time),
 	}
 }
 
@@ -512,7 +539,8 @@ func (wb *WorldBossState) Attack(p *storage.Player, stats model.EffectiveStats, 
 	if !wb.Active {
 		return BossHitResult{}, errors.New("boss đã kết thúc")
 	}
-	if time.Now().UTC().After(wb.ExpiresAt) {
+	now := wb.nowUTC()
+	if now.After(wb.ExpiresAt) {
 		wb.Active = false
 		return BossHitResult{Expired: true}, errors.New("boss đã biến mất")
 	}
@@ -527,11 +555,28 @@ func (wb *WorldBossState) Attack(p *storage.Player, stats model.EffectiveStats, 
 	dmgType := classDef.DamageType
 	skillTag := ""
 	if useSkill {
-		mult = classDef.StarterSkill.Multiplier
-		critRate = min(MaxTotalCritRate, critRate+classDef.StarterSkill.BonusCritRate)
-		ignoreDef = classDef.StarterSkill.IgnoreDefRatio
-		dmgType = classDef.StarterSkill.DamageType
-		skillTag = " [" + classDef.StarterSkill.Name + "]"
+		if wb.SkillReadyAt == nil {
+			wb.SkillReadyAt = make(map[string]time.Time)
+		}
+		if readyAt, ok := wb.SkillReadyAt[p.UserID]; ok && now.Before(readyAt) {
+			rem := readyAt.Sub(now).Round(time.Second)
+			if rem < time.Second {
+				rem = time.Second
+			}
+			return BossHitResult{}, fmt.Errorf("%w (còn %s — hãy dùng Tấn công)", ErrBossSkillOnCooldown, rem)
+		}
+		sk := classDef.StarterSkill
+		if p.Subclass != "" {
+			if sc, ok := model.GetSubclass(model.SubclassID(p.Subclass)); ok && sc.BaseClass == classDef.ID {
+				sk = sc.Skill
+			}
+		}
+		mult = sk.Multiplier
+		critRate = min(MaxTotalCritRate, critRate+sk.BonusCritRate)
+		ignoreDef = sk.IgnoreDefRatio
+		dmgType = sk.DamageType
+		skillTag = " [" + sk.Name + "]"
+		wb.SkillReadyAt[p.UserID] = now.Add(BossSkillCooldown)
 	}
 
 	dmg, crit := CalculateDamage(stats.ATK, wb.DEF, mult, dmgType, ignoreDef, critRate, rng)
@@ -693,6 +738,20 @@ func (t *TradeState) AbortExecution() {
 	t.Executing = false
 	t.ConfirmA = false
 	t.ConfirmB = false
+}
+
+// Cancel thread-safely cancels the trade unless it is already executing or finished.
+func (t *TradeState) Cancel() error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.Done {
+		return errors.New("giao dịch đã kết thúc")
+	}
+	if t.Executing {
+		return errors.New("giao dịch đang được thực thi, không thể hủy ngay lúc này")
+	}
+	t.Done = true
+	return nil
 }
 
 // IsExpired reports whether the trade is completed or older than ttl.

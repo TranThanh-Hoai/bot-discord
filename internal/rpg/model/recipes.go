@@ -31,9 +31,9 @@ var recipes = map[string]CraftRecipe{
 		ResultID:  "protection_scroll",
 		ResultQty: 1,
 		Rarity:    RarityRare,
-		GoldCost:  60,
+		GoldCost:  20,
 		Ingredients: []CraftIngredient{
-			{ItemID: "upgrade_stone", Qty: 3},
+			{ItemID: "upgrade_stone", Qty: 2},
 		},
 	},
 	"craft_flame_blade": {

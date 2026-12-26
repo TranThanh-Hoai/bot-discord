@@ -60,7 +60,11 @@ func (h *RPGHandler) cmdProfile() Command {
 				return
 			}
 
-			h.respondEmbed(s, i, ui.ProfileEmbed(player, stats, equipped), nil)
+			var activePet *storage.PlayerPet
+			if pet, pErr := h.store.GetActivePet(ctx, targetID); pErr == nil {
+				activePet = pet
+			}
+			h.respondEmbed(s, i, ui.ProfileEmbedWithPet(player, stats, equipped, activePet), nil)
 		},
 	}
 }

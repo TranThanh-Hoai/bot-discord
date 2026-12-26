@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"bot-discord/internal/interactions"
@@ -184,7 +185,7 @@ func (h *RPGHandler) finalizeDuelOutcome(ctx context.Context, snap engine.DuelSn
 		winnerName = snap.Opponent.Name
 	}
 
-	if snap.Turn < minDuelTurnsForReward {
+	if snap.Forfeited && snap.Turn < minDuelTurnsForReward {
 		return fmt.Sprintf("🏳️ **%s** chiến thắng do đối thủ đầu hàng sớm (chưa đủ %d lượt → không tính thưởng Vàng/thành tích PvP).", winnerName, minDuelTurnsForReward)
 	}
 
@@ -203,10 +204,14 @@ func (h *RPGHandler) finalizeDuelOutcome(ctx context.Context, snap engine.DuelSn
 	}
 	h.recordQuestEvent(ctx, snap.WinnerID, model.QuestEventDuelPlay, 1)
 	h.recordQuestEvent(ctx, snap.LoserID, model.QuestEventDuelPlay, 1)
-	h.recordAchievementEvent(ctx, snap.WinnerID, model.AchEventDuelWin, 1, false)
+	achNotes := h.recordAchievementEventNotes(ctx, snap.WinnerID, model.AchEventDuelWin, 1, false)
 	if w, err := h.store.GetPlayer(ctx, snap.WinnerID); err == nil {
-		h.recordAchievementEvent(ctx, snap.WinnerID, model.AchEventGold, int(w.Gold), true)
+		achNotes = append(achNotes, h.recordAchievementEventNotes(ctx, snap.WinnerID, model.AchEventGold, int(w.Gold), true)...)
 	}
 
-	return fmt.Sprintf("🏆 **%s** giành chiến thắng và nhận **+%d Vàng** danh dự!", winnerName, duelGoldReward)
+	msg := fmt.Sprintf("🏆 **%s** giành chiến thắng và nhận **+%d Vàng** danh dự!", winnerName, duelGoldReward)
+	if len(achNotes) > 0 {
+		msg += "\n" + strings.Join(achNotes, "\n")
+	}
+	return msg
 }

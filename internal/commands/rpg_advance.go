@@ -90,44 +90,55 @@ func (h *RPGHandler) handleAdvanceInteraction(s *discordgo.Session, i *discordgo
 	ctx, cancel := context.WithTimeout(context.Background(), rpgRequestTimeout)
 	defer cancel()
 
-	sc, err := h.performAdvance(ctx, user.ID, model.SubclassID(parts[4]))
+	sc, achNotes, err := h.performAdvanceWithNotes(ctx, user.ID, model.SubclassID(parts[4]))
 	if err != nil {
 		h.respondEphemeral(s, i, "❌ "+err.Error())
 		return
 	}
 
+	lines := []string{
+		fmt.Sprintf("Bạn đã nhận toàn bộ chỉ số thưởng của **%s**:", sc.Name),
+		fmt.Sprintf("`HP+%d | MP+%d | ATK+%d | DEF+%d | CRIT+%.0f%%`", sc.BonusHP, sc.BonusMP, sc.BonusATK, sc.BonusDEF, sc.BonusCrit*100),
+		fmt.Sprintf("✨ Đã mở khóa kỹ năng độc quyền: **%s** (%s)", sc.Skill.Name, sc.Skill.Description),
+	}
+	lines = append(lines, achNotes...)
+
 	embed := &discordgo.MessageEmbed{
-		Title: fmt.Sprintf("🎉 Chuyển Chức Thành Công: %s %s!", sc.Emoji, sc.Name),
-		Description: strings.Join([]string{
-			fmt.Sprintf("Bạn đã nhận toàn bộ chỉ số thưởng của **%s**:", sc.Name),
-			fmt.Sprintf("`HP+%d | MP+%d | ATK+%d | DEF+%d | CRIT+%.0f%%`", sc.BonusHP, sc.BonusMP, sc.BonusATK, sc.BonusDEF, sc.BonusCrit*100),
-			fmt.Sprintf("✨ Đã mở khóa kỹ năng độc quyền: **%s** (%s)", sc.Skill.Name, sc.Skill.Description),
-		}, "\n"),
-		Color: ui.ColorSuccess,
+		Title:       fmt.Sprintf("🎉 Chuyển Chức Thành Công: %s %s!", sc.Emoji, sc.Name),
+		Description: strings.Join(lines, "\n"),
+		Color:       ui.ColorSuccess,
 	}
 	h.updateMessage(s, i, embed, nil)
 }
 
 func (h *RPGHandler) performAdvance(ctx context.Context, userID string, subclassID model.SubclassID) (model.SubclassDef, error) {
+	sc, _, err := h.performAdvanceWithNotes(ctx, userID, subclassID)
+	return sc, err
+}
+
+func (h *RPGHandler) performAdvanceWithNotes(ctx context.Context, userID string, subclassID model.SubclassID) (model.SubclassDef, []string, error) {
+	if _, active := h.sessions.GetByUser(userID); active {
+		return model.SubclassDef{}, nil, errors.New("Không thể chuyển chức khi đang trong trận chiến!")
+	}
 	player, err := h.store.GetPlayer(ctx, userID)
 	if err != nil {
-		return model.SubclassDef{}, errors.New("Không tìm thấy nhân vật.")
+		return model.SubclassDef{}, nil, errors.New("Không tìm thấy nhân vật.")
 	}
 	if player.Subclass != "" {
-		return model.SubclassDef{}, errors.New("Bạn đã chuyển chức rồi!")
+		return model.SubclassDef{}, nil, errors.New("Bạn đã chuyển chức rồi!")
 	}
 	if player.Level < model.SubclassAdvanceLevel {
-		return model.SubclassDef{}, fmt.Errorf("Cần đạt Lv.%d để chuyển chức!", model.SubclassAdvanceLevel)
+		return model.SubclassDef{}, nil, fmt.Errorf("Cần đạt Lv.%d để chuyển chức!", model.SubclassAdvanceLevel)
 	}
 	sc, ok := model.GetSubclass(subclassID)
 	if !ok || sc.BaseClass != model.ClassID(player.Class) {
-		return model.SubclassDef{}, errors.New("Nhánh chuyển chức không phù hợp với Class của bạn!")
+		return model.SubclassDef{}, nil, errors.New("Nhánh chuyển chức không phù hợp với Class của bạn!")
 	}
 
 	player.Subclass = string(sc.ID)
 	if err := h.store.UpdatePlayer(ctx, player); err != nil {
-		return model.SubclassDef{}, err
+		return model.SubclassDef{}, nil, err
 	}
-	h.recordAchievementEvent(ctx, userID, model.AchEventAdvance, 1, true)
-	return sc, nil
+	achNotes := h.recordAchievementEventNotes(ctx, userID, model.AchEventAdvance, 1, true)
+	return sc, achNotes, nil
 }

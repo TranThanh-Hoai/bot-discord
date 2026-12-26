@@ -149,9 +149,9 @@ func (h *RPGHandler) handleTradeInteraction(s *discordgo.Session, i *discordgo.I
 				label = fmt.Sprintf("%s +%d", def.Name, it.UpgradeLevel)
 			}
 			opts = append(opts, discordgo.SelectMenuOption{
-				Label:       label,
+				Label:       ui.TruncateRune(label, 95),
 				Value:       fmt.Sprintf("%d", it.ID),
-				Description: ui.FormatInventoryItemStats(def, it),
+				Description: ui.TruncateRune(ui.FormatInventoryItemStats(def, it), 95),
 				Emoji:       &discordgo.ComponentEmoji{Name: def.Emoji},
 			})
 		}
@@ -236,6 +236,10 @@ func (h *RPGHandler) handleTradeInteraction(s *discordgo.Session, i *discordgo.I
 		embed, comps := h.renderTrade(ctx, trade, notice)
 		h.updateMessage(s, i, embed, comps)
 	case "cancel":
+		if err := trade.Cancel(); err != nil {
+			h.respondEphemeral(s, i, "❌ "+err.Error())
+			return
+		}
 		h.socialMu.Lock()
 		delete(h.trades, tradeID)
 		h.socialMu.Unlock()

@@ -116,6 +116,16 @@ func (h *RPGHandler) cmdGuild() Command {
 						desc = o.StringValue()
 					}
 				}
+				name = strings.TrimSpace(name)
+				desc = strings.TrimSpace(desc)
+				if nLen := len([]rune(name)); nLen < 2 || nLen > 32 {
+					h.respondEphemeral(s, i, "Tên Guild phải từ **2 đến 32 ký tự**!")
+					return
+				}
+				if len([]rune(desc)) > 200 {
+					h.respondEphemeral(s, i, "Mô tả Guild tối đa **200 ký tự**!")
+					return
+				}
 				g, err := h.store.CreateGuild(ctx, user.ID, name, desc, guildCreateCost)
 				if errors.Is(err, storage.ErrAlreadyInGuild) {
 					h.respondEphemeral(s, i, "Bạn đã ở trong một Guild rồi! Hãy rời hội trước khi lập mới.")
@@ -222,6 +232,8 @@ func (h *RPGHandler) cmdGuild() Command {
 				msg := fmt.Sprintf("💰 Cảm ơn bạn đã đóng góp **%d Vàng** vào quỹ **%s** (Quỹ: `%d`, Lv.%d)!", amount, g.Name, g.Fund, g.Level)
 				if lvls > 0 {
 					msg += fmt.Sprintf("\n🎉 **Guild đã thăng cấp lên Lv.%d** — Buff toàn hội tăng mạnh!", g.Level)
+				} else if g.Level >= 10 {
+					msg += "\n*(Guild đã đạt cấp tối đa Lv.10 — vàng đã được cộng vào Quỹ.)*"
 				}
 				h.respondEphemeral(s, i, msg)
 
@@ -309,6 +321,8 @@ func (h *RPGHandler) cmdGuild() Command {
 					switch {
 					case errors.Is(err, storage.ErrNotGuildLeader):
 						h.respondEphemeral(s, i, "Chỉ chủ hội mới có quyền dùng Quỹ Guild!")
+					case errors.Is(err, storage.ErrGuildMaxLevel):
+						h.respondEphemeral(s, i, "Guild đã đạt **Lv.10 (tối đa)** — không thể nâng cấp thêm!")
 					case errors.Is(err, storage.ErrInsufficientGold):
 						h.respondEphemeral(s, i, "Quỹ Guild không đủ vàng!")
 					default:
@@ -363,6 +377,8 @@ func (h *RPGHandler) startOrGetGuildRaid(
 	}
 
 	newBoss := engine.NewWorldBoss(guildID, guildLevel, guildRaidTTL, h.rng)
+	newBoss.SetNow(h.now)
+	newBoss.SpawnedAt = now
 	newBoss.ExpiresAt = now.Add(guildRaidTTL)
 	h.socialMu.Lock()
 	h.guildBosses[guildID] = newBoss
@@ -395,13 +411,8 @@ func (h *RPGHandler) handleGuildBossInteraction(s *discordgo.Session, i *discord
 	h.socialMu.RLock()
 	boss := h.guildBosses[g.ID]
 	h.socialMu.RUnlock()
-	if boss == nil || boss.ID != bossID {
+	if boss == nil || boss.ID != bossID || !boss.Snapshot().Active {
 		h.respondEphemeral(s, i, "⌛ Phụ bản này không thuộc Guild bạn hoặc đã kết thúc.")
-		return
-	}
-
-	if rem, ok := h.cooldowns.TryAcquire(user.ID, "guildboss_hit", worldBossHitCooldown); !ok {
-		h.respondEphemeral(s, i, fmt.Sprintf("⏳ Chờ **%s** trước khi tấn công tiếp!", formatRemainingDuration(rem)))
 		return
 	}
 
@@ -411,17 +422,40 @@ func (h *RPGHandler) handleGuildBossInteraction(s *discordgo.Session, i *discord
 		return
 	}
 
+	if rem, ok := h.cooldowns.TryAcquire(user.ID, "guildboss_hit", worldBossHitCooldown); !ok {
+		h.respondEphemeral(s, i, fmt.Sprintf("⏳ Chờ **%s** trước khi tấn công tiếp!", formatRemainingDuration(rem)))
+		return
+	}
+
 	res, err := boss.Attack(player, stats, action == "skill", h.rng)
 	if err != nil {
-		h.respondEphemeral(s, i, "⌛ "+err.Error())
+		h.cooldowns.Reset(user.ID, "guildboss_hit")
+		if errors.Is(err, engine.ErrBossSkillOnCooldown) {
+			h.respondEphemeral(s, i, "⏳ "+err.Error())
+		} else {
+			h.respondEphemeral(s, i, "⌛ "+err.Error())
+		}
+		return
+	}
+
+	if res.Defeated {
+		if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+			Type: discordgo.InteractionResponseDeferredMessageUpdate,
+		}); err != nil {
+			h.log.Error("guild boss: failed to defer defeat update", "error", err)
+		}
+		note := h.distributeBossRewards(ctx, boss)
+		embed, comps := ui.WorldBossView(boss.Snapshot(), boss.TopContributors(), note)
+		if _, err := s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{
+			Embeds:     &[]*discordgo.MessageEmbed{embed},
+			Components: &comps,
+		}); err != nil {
+			h.log.Error("guild boss: failed to edit defeat message", "error", err)
+		}
 		return
 	}
 
 	note := fmt.Sprintf("⚔️ **%s** gây **%d** sát thương lên Boss Guild!", player.Name, res.Damage)
-	if res.Defeated {
-		note = h.distributeBossRewards(ctx, boss)
-	}
-
 	embed, comps := ui.WorldBossView(boss.Snapshot(), boss.TopContributors(), note)
 	h.updateMessage(s, i, embed, comps)
 }

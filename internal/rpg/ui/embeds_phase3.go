@@ -28,6 +28,24 @@ func FormatInventoryItemTitle(def model.ItemDef, inv storage.InventoryItem) stri
 	return fmt.Sprintf("%s **%s**", def.Emoji, def.Name)
 }
 
+// FormatInventoryItemPlainTitle formats an inventory item title without Markdown syntax
+// (safe for Discord Select Menu option labels).
+func FormatInventoryItemPlainTitle(def model.ItemDef, inv storage.InventoryItem) string {
+	rarity := model.Rarity(inv.Rarity)
+	if rarity == "" {
+		rarity = def.Rarity
+	}
+	rInfo := model.GetRarityInfo(rarity)
+	up := ""
+	if inv.UpgradeLevel > 0 {
+		up = fmt.Sprintf(" +%d", inv.UpgradeLevel)
+	}
+	if def.IsEquipment() {
+		return fmt.Sprintf("%s %s%s", rInfo.Emoji, def.Name, up)
+	}
+	return def.Name
+}
+
 // FormatInventoryItemStats formats effective bonus stats (including rarity, upgrade, substats).
 func FormatInventoryItemStats(def model.ItemDef, inv storage.InventoryItem) string {
 	if !def.IsEquipment() {
@@ -141,13 +159,18 @@ func UpgradeView(
 		}
 	}
 
+	footerText := "Mua Đá Cường Hóa & Bùa Bảo Vệ tại /shop • Trang bị cao cấp rơi ở /dungeon"
+	if len(equipment) > 25 {
+		desc += fmt.Sprintf("\n_⚠️ Hiển thị 25/%d trang bị đầu trong menu — hãy bán/phân giải bớt đồ thừa để thấy các món sau._", len(equipment))
+	}
+
 	embed := &discordgo.MessageEmbed{
 		Title:       "⚒️ Lò Rèn Cường Hóa",
 		Description: desc,
 		Color:       ColorWarning,
 		Fields:      fields,
 		Footer: &discordgo.MessageEmbedFooter{
-			Text: "Mua Đá Cường Hóa & Bùa Bảo Vệ tại /shop • Trang bị cao cấp rơi ở /dungeon",
+			Text: footerText,
 		},
 	}
 	return embed, components
@@ -205,7 +228,18 @@ func DungeonBattleView(
 	if ds.Stage == engine.DungeonBoss {
 		stageLabel = "BOSS TẦNG"
 	}
-	embed.Title = fmt.Sprintf("🏰 Tháp Tầng %d — %s (Lượt %d)", ds.Floor, stageLabel, b.Turn)
+	switch ds.Stage {
+	case engine.DungeonCleared:
+		embed.Title = fmt.Sprintf("🏆 Chinh Phục Tháp Tầng %d!", ds.Floor)
+	case engine.DungeonFailed:
+		if b.Status == engine.BattleFled {
+			embed.Title = fmt.Sprintf("🏃 Rút Lui Khỏi Tháp Tầng %d", ds.Floor)
+		} else {
+			embed.Title = fmt.Sprintf("💀 Thất Bại Tại Tháp Tầng %d", ds.Floor)
+		}
+	default:
+		embed.Title = fmt.Sprintf("🏰 Tháp Tầng %d — %s (Lượt %d)", ds.Floor, stageLabel, b.Turn)
+	}
 	if len(ds.ActiveBuffs) > 0 {
 		names := make([]string, 0, len(ds.ActiveBuffs))
 		for _, bf := range ds.ActiveBuffs {
