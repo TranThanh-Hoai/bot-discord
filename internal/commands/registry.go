@@ -3,6 +3,7 @@ package commands
 import (
 	"fmt"
 	"log/slog"
+	"sort"
 
 	"bot-discord/internal/config"
 	"bot-discord/internal/services"
@@ -22,7 +23,7 @@ type Registry struct {
 	log        *slog.Logger
 }
 
-// NewRegistry creates a command registry populated with all bot commands.
+// NewRegistry creates a command registry populated with default utility commands.
 func NewRegistry(log *slog.Logger, jobSvc *services.JobSearchService, cfg *config.Config) *Registry {
 	r := &Registry{
 		commands: make(map[string]Command),
@@ -42,24 +43,34 @@ func (r *Registry) add(cmd Command) {
 	r.commands[cmd.Definition.Name] = cmd
 }
 
-// Register adds one or more commands to the registry.
+// Register adds one or more commands to the registry (overwriting existing commands with the same name).
 func (r *Registry) Register(cmds ...Command) {
 	for _, cmd := range cmds {
 		r.add(cmd)
 	}
 }
 
-// RegisterAll registers all commands with Discord for the given guild (or globally if guildID is empty).
+// RegisterAll registers all commands with Discord in a single bulk overwrite call,
+// automatically pruning stale commands and cutting startup latency.
 func (r *Registry) RegisterAll(s *discordgo.Session, guildID string) error {
 	appID := s.State.User.ID
-	for _, cmd := range r.commands {
-		created, err := s.ApplicationCommandCreate(appID, guildID, cmd.Definition)
-		if err != nil {
-			return fmt.Errorf("register command %q: %w", cmd.Definition.Name, err)
-		}
-		r.registered = append(r.registered, created)
-		r.log.Info("registered slash command", "command", created.Name, "guild_id", guildID)
+	names := make([]string, 0, len(r.commands))
+	for name := range r.commands {
+		names = append(names, name)
 	}
+	sort.Strings(names)
+
+	defs := make([]*discordgo.ApplicationCommand, 0, len(names))
+	for _, name := range names {
+		defs = append(defs, r.commands[name].Definition)
+	}
+
+	created, err := s.ApplicationCommandBulkOverwrite(appID, guildID, defs)
+	if err != nil {
+		return fmt.Errorf("bulk register %d commands: %w", len(defs), err)
+	}
+	r.registered = created
+	r.log.Info("bulk registered slash commands", "count", len(created), "guild_id", guildID)
 	return nil
 }
 
@@ -80,9 +91,7 @@ func (r *Registry) Cleanup(s *discordgo.Session, guildID string) {
 		return
 	}
 	appID := s.State.User.ID
-	for _, cmd := range r.registered {
-		if err := s.ApplicationCommandDelete(appID, guildID, cmd.ID); err != nil {
-			r.log.Error("failed to delete command", "command", cmd.Name, "error", err)
-		}
+	if _, err := s.ApplicationCommandBulkOverwrite(appID, guildID, []*discordgo.ApplicationCommand{}); err != nil {
+		r.log.Error("failed to bulk cleanup commands", "error", err)
 	}
 }

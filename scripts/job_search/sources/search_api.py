@@ -1,8 +1,9 @@
-"""Search API collectors supporting Serper, Tavily, and Google Custom Search."""
+"""Search API collectors supporting Serper, Tavily, and Google Custom Search (parallelized)."""
 
 from __future__ import annotations
 
 import logging
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Callable
 
 import requests
@@ -91,6 +92,7 @@ def _search_tavily(query: str, config: AppConfig) -> list[JobPost]:
         "api_key": config.tavily_api_key,
         "query": query,
         "search_depth": "basic",
+        "include_raw_content": True,
         "max_results": min(max(config.search_max_results, 1), 20),
         "days": TAVILY_DAYS_MAP.get(config.search_date_restrict, 7),
     }
@@ -108,14 +110,17 @@ def _search_tavily(query: str, config: AppConfig) -> list[JobPost]:
         title = (item.get("title") or "").strip()
         if not link or not title:
             continue
+        raw_content = (item.get("raw_content") or "").strip()
+        snippet = (item.get("content") or "").strip()
         posts.append(
             JobPost(
                 title=title,
                 url=link,
-                snippet=(item.get("content") or "").strip(),
+                snippet=snippet,
                 source="search:tavily",
                 published_at=(item.get("published_date") or "").strip(),
                 query=query,
+                full_text=raw_content[:2400] if raw_content else "",
             )
         )
     return posts
@@ -165,8 +170,23 @@ SEARCH_HANDLERS: dict[str, Callable[[str, AppConfig], list[JobPost]]] = {
 }
 
 
-def collect_search_api_jobs(config: AppConfig) -> list[JobPost]:
-    """Run configured search queries against the selected Search API provider."""
+def _run_single_query(
+    handler: Callable[[str, AppConfig], list[JobPost]],
+    provider: str,
+    query: str,
+    config: AppConfig,
+) -> list[JobPost]:
+    try:
+        posts = handler(query, config)
+        logger.info("Search (%s) fetched %d results for: %s", provider, len(posts), query)
+        return posts
+    except requests.RequestException as exc:
+        logger.warning("Search (%s) failed for query '%s': %s", provider, query, exc)
+        return []
+
+
+def collect_search_api_jobs(config: AppConfig, max_workers: int = 4) -> list[JobPost]:
+    """Run configured search queries concurrently against the selected Search API provider."""
     provider = resolve_search_provider(config)
     if provider == "none":
         logger.info("No Search API configured; skipping search collector.")
@@ -177,12 +197,23 @@ def collect_search_api_jobs(config: AppConfig) -> list[JobPost]:
         logger.warning("Unsupported search provider: %s", provider)
         return []
 
+    queries = config.search_queries
+    if not queries:
+        return []
+    if len(queries) == 1:
+        return _run_single_query(handler, provider, queries[0], config)
+
+    ordered: list[list[JobPost]] = [[] for _ in queries]
+    workers = max(1, min(max_workers, len(queries)))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        future_map = {
+            pool.submit(_run_single_query, handler, provider, q, config): idx
+            for idx, q in enumerate(queries)
+        }
+        for fut in as_completed(future_map):
+            ordered[future_map[fut]] = fut.result()
+
     results: list[JobPost] = []
-    for query in config.search_queries:
-        try:
-            posts = handler(query, config)
-            logger.info("Search (%s) fetched %d results for: %s", provider, len(posts), query)
-            results.extend(posts)
-        except requests.RequestException as exc:
-            logger.warning("Search (%s) failed for query '%s': %s", provider, query, exc)
+    for batch in ordered:
+        results.extend(batch)
     return results

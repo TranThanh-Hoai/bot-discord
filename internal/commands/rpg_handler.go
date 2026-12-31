@@ -175,6 +175,7 @@ func (h *RPGHandler) RegisterInteractions(router *interactions.Router) {
 	router.HandleComponentPrefix("rpg:market:", h.handleMarketInteraction)
 	router.HandleComponentPrefix("rpg:ach:", h.handleAchievementInteraction)
 	router.HandleComponentPrefix("rpg:pet:", h.handlePetInteraction)
+	router.HandleComponent("rpg:help:tab", h.handleHelpInteraction)
 }
 
 func interactionUser(i *discordgo.InteractionCreate) *discordgo.User {

@@ -1,9 +1,10 @@
-"""Google Alerts (Atom) and standard RSS 2.0 feed collector."""
+"""Google Alerts (Atom) and standard RSS 2.0 feed collector with parallel fetching."""
 
 from __future__ import annotations
 
 import logging
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
 from bs4 import BeautifulSoup
@@ -13,7 +14,7 @@ from models import JobPost, unwrap_google_redirect
 logger = logging.getLogger(__name__)
 
 DEFAULT_HEADERS = {
-    "User-Agent": "InternFresherJobBot/1.0 (+https://github.com/local/job-bot)"
+    "User-Agent": "InternFresherJobBot/2.0 (+https://github.com/local/job-bot)"
 }
 
 
@@ -92,23 +93,44 @@ def parse_feed_xml(xml_text: str, feed_url: str = "") -> list[JobPost]:
     return posts
 
 
+def _fetch_one_feed(feed_url: str, timeout_seconds: int) -> list[JobPost]:
+    try:
+        resp = requests.get(
+            feed_url,
+            headers=DEFAULT_HEADERS,
+            timeout=timeout_seconds,
+        )
+        resp.raise_for_status()
+        posts = parse_feed_xml(resp.text, feed_url=feed_url)
+        logger.info("RSS feed fetched %d items from %s", len(posts), feed_url)
+        return posts
+    except (requests.RequestException, ET.ParseError) as exc:
+        logger.warning("Failed to fetch/parse RSS feed %s: %s", feed_url, exc)
+        return []
+
+
 def collect_rss_jobs(
     feed_urls: list[str],
     timeout_seconds: int = 20,
+    max_workers: int = 5,
 ) -> list[JobPost]:
-    """Fetch and parse all configured RSS/Atom feed URLs."""
+    """Fetch and parse all configured RSS/Atom feed URLs concurrently."""
+    if not feed_urls:
+        return []
+    if len(feed_urls) == 1:
+        return _fetch_one_feed(feed_urls[0], timeout_seconds)
+
+    ordered_batches: list[list[JobPost]] = [[] for _ in feed_urls]
+    workers = max(1, min(max_workers, len(feed_urls)))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        future_map = {
+            pool.submit(_fetch_one_feed, url, timeout_seconds): idx
+            for idx, url in enumerate(feed_urls)
+        }
+        for fut in as_completed(future_map):
+            ordered_batches[future_map[fut]] = fut.result()
+
     results: list[JobPost] = []
-    for feed_url in feed_urls:
-        try:
-            resp = requests.get(
-                feed_url,
-                headers=DEFAULT_HEADERS,
-                timeout=timeout_seconds,
-            )
-            resp.raise_for_status()
-            posts = parse_feed_xml(resp.text, feed_url=feed_url)
-            logger.info("RSS feed fetched %d items from %s", len(posts), feed_url)
-            results.extend(posts)
-        except (requests.RequestException, ET.ParseError) as exc:
-            logger.warning("Failed to fetch/parse RSS feed %s: %s", feed_url, exc)
+    for batch in ordered_batches:
+        results.extend(batch)
     return results
