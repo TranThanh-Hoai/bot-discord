@@ -13,18 +13,20 @@ import (
 
 // Config holds application configuration loaded from environment variables.
 type Config struct {
-	DiscordToken      string
-	GuildID           string
-	AppEnv            string
-	LogLevel          string
-	RPGDBPath         string
-	RPGBossChannelID  string
-	RPGBossInterval   int
-	JobChannelID      string
-	JobDailyTimes     []string
-	JobPythonBin      string
-	JobScriptPath     string
-	JobTimeoutSeconds int
+	DiscordToken           string
+	GuildID                string
+	AppEnv                 string
+	LogLevel               string
+	RPGDBPath              string
+	RPGBossChannelID       string
+	RPGBossInterval        int
+	JobDBPath              string
+	JobChannelID           string
+	JobDailyTimes          []string
+	JobPythonBin           string
+	JobScriptPath          string
+	JobTimeoutSeconds      int
+	JobScanCooldownSeconds int
 }
 
 // Load reads configuration from .env (if present) and environment variables, then validates required fields.
@@ -42,6 +44,13 @@ func Load() (*Config, error) {
 		timeoutSec = parsed
 	}
 
+	scanCooldownSec := 180
+	if raw := strings.TrimSpace(os.Getenv("JOB_SCAN_COOLDOWN_SECONDS")); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed >= 0 {
+			scanCooldownSec = parsed
+		}
+	}
+
 	dailyTimes := parseDailyTimes(getEnvOrDefault("JOB_DAILY_TIMES", "08:30"))
 	pythonBin := strings.TrimSpace(os.Getenv("JOB_PYTHON_BIN"))
 	if pythonBin == "" {
@@ -55,19 +64,29 @@ func Load() (*Config, error) {
 		}
 	}
 
+	jobDBPath := strings.TrimSpace(os.Getenv("JOB_DB_PATH"))
+	if jobDBPath == "" {
+		jobDBPath = strings.TrimSpace(os.Getenv("BOT_DB_PATH"))
+	}
+	if jobDBPath == "" {
+		jobDBPath = "data/jobs.db"
+	}
+
 	cfg := &Config{
-		DiscordToken:      os.Getenv("DISCORD_TOKEN"),
-		GuildID:           os.Getenv("DISCORD_GUILD_ID"),
-		AppEnv:            getEnvOrDefault("APP_ENV", "development"),
-		LogLevel:          getEnvOrDefault("LOG_LEVEL", "info"),
-		RPGDBPath:         getEnvOrDefault("RPG_DB_PATH", "data/rpg.db"),
-		RPGBossChannelID:  strings.TrimSpace(os.Getenv("RPG_BOSS_CHANNEL_ID")),
-		RPGBossInterval:   bossIntervalMin,
-		JobChannelID:      strings.TrimSpace(os.Getenv("DISCORD_JOB_CHANNEL_ID")),
-		JobDailyTimes:     dailyTimes,
-		JobPythonBin:      pythonBin,
-		JobScriptPath:     getEnvOrDefault("JOB_SCRIPT_PATH", "scripts/job_search/search.py"),
-		JobTimeoutSeconds: timeoutSec,
+		DiscordToken:           os.Getenv("DISCORD_TOKEN"),
+		GuildID:                os.Getenv("DISCORD_GUILD_ID"),
+		AppEnv:                 getEnvOrDefault("APP_ENV", "development"),
+		LogLevel:               getEnvOrDefault("LOG_LEVEL", "info"),
+		RPGDBPath:              getEnvOrDefault("RPG_DB_PATH", "data/rpg.db"),
+		RPGBossChannelID:       strings.TrimSpace(os.Getenv("RPG_BOSS_CHANNEL_ID")),
+		RPGBossInterval:        bossIntervalMin,
+		JobDBPath:              jobDBPath,
+		JobChannelID:           strings.TrimSpace(os.Getenv("DISCORD_JOB_CHANNEL_ID")),
+		JobDailyTimes:          dailyTimes,
+		JobPythonBin:           pythonBin,
+		JobScriptPath:          getEnvOrDefault("JOB_SCRIPT_PATH", "scripts/job_search/search.py"),
+		JobTimeoutSeconds:      timeoutSec,
+		JobScanCooldownSeconds: scanCooldownSec,
 	}
 
 	if cfg.DiscordToken == "" {

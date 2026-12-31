@@ -1,6 +1,13 @@
-"""Job source collectors (Google Alerts RSS & Search APIs)."""
+"""Data source collectors for Intern/Fresher IT job postings."""
 
-from sources.rss_alerts import collect_rss_jobs
-from sources.search_api import collect_search_api_jobs
+from .github_jobs import collect_github_vn_jobs
+from .rss_alerts import collect_rss_jobs, parse_feed_xml
+from .search_api import collect_search_api_jobs, resolve_search_provider
 
-__all__ = ["collect_rss_jobs", "collect_search_api_jobs"]
+__all__ = [
+    "collect_github_vn_jobs",
+    "collect_rss_jobs",
+    "parse_feed_xml",
+    "collect_search_api_jobs",
+    "resolve_search_provider",
+]

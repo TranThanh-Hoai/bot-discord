@@ -18,14 +18,16 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-// Bot encapsulates the Discord session, configuration, RPG infrastructure, and command registry.
+// Bot encapsulates the Discord session, configuration, RPG & Job Search infrastructure, and command registry.
 type Bot struct {
 	session           *discordgo.Session
 	cfg               *config.Config
 	registry          *commands.Registry
 	interactionRouter *interactions.Router
 	rpgHandler        *commands.RPGHandler
+	jobHandler        *commands.JobHandler
 	store             *storage.Store
+	jobStore          *storage.JobStore
 	cooldowns         *cooldown.Manager
 	sessions          *session.Manager
 	jobService        *services.JobSearchService
@@ -34,15 +36,26 @@ type Bot struct {
 	cancel            context.CancelFunc
 }
 
-// New initializes a Discord Bot instance with configured intents, RPG core services, and handlers.
+// New initializes a Discord Bot instance with configured intents, RPG & Job Search core services, and handlers.
 func New(cfg *config.Config, log *slog.Logger) (*Bot, error) {
 	store, err := storage.NewSQLite(cfg.RPGDBPath, log)
 	if err != nil {
 		return nil, fmt.Errorf("init sqlite storage: %w", err)
 	}
 
+	jobDBPath := cfg.JobDBPath
+	if jobDBPath == "" {
+		jobDBPath = "data/jobs.db"
+	}
+	jobStore, err := storage.NewJobStore(jobDBPath, log)
+	if err != nil {
+		_ = store.Close()
+		return nil, fmt.Errorf("init job sqlite storage: %w", err)
+	}
+
 	dgSession, err := discordgo.New("Bot " + cfg.DiscordToken)
 	if err != nil {
+		_ = jobStore.Close()
 		_ = store.Close()
 		return nil, fmt.Errorf("create discord session: %w", err)
 	}
@@ -55,6 +68,7 @@ func New(cfg *config.Config, log *slog.Logger) (*Bot, error) {
 		cfg.JobTimeoutSeconds,
 		log,
 	)
+	jobSvc.AttachStore(jobStore)
 
 	registry := commands.NewRegistry(log, jobSvc, cfg)
 	router := interactions.NewRouter(log)
@@ -64,6 +78,10 @@ func New(cfg *config.Config, log *slog.Logger) (*Bot, error) {
 	rpgHandler := commands.NewRPGHandler(store, cooldownMgr, sessionMgr, log)
 	registry.Register(rpgHandler.Commands()...)
 	rpgHandler.RegisterInteractions(router)
+
+	jobHandler := commands.NewJobHandler(jobSvc, jobStore, cooldownMgr, cfg, log)
+	registry.Register(jobHandler.Commands()...)
+	jobHandler.RegisterInteractions(router)
 
 	dgSession.AddHandler(handlers.OnReady(log))
 	dgSession.AddHandler(handlers.OnInteractionCreate(registry, router, log))
@@ -76,7 +94,9 @@ func New(cfg *config.Config, log *slog.Logger) (*Bot, error) {
 		registry:          registry,
 		interactionRouter: router,
 		rpgHandler:        rpgHandler,
+		jobHandler:        jobHandler,
 		store:             store,
+		jobStore:          jobStore,
 		cooldowns:         cooldownMgr,
 		sessions:          sessionMgr,
 		jobService:        jobSvc,
@@ -117,6 +137,11 @@ func (b *Bot) Close() error {
 	var errs []error
 	if err := b.session.Close(); err != nil {
 		errs = append(errs, fmt.Errorf("close discord session: %w", err))
+	}
+	if b.jobStore != nil {
+		if err := b.jobStore.Close(); err != nil {
+			errs = append(errs, fmt.Errorf("close job sqlite storage: %w", err))
+		}
 	}
 	if b.store != nil {
 		if err := b.store.Close(); err != nil {
